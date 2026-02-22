@@ -48,8 +48,9 @@ export class GameSession {
         this.phase = 'drop'; // 'drop' or 'draw'
         this.droppedValue = 0;
         this.droppedCount = 0;
-        this.timeLeft = 60;
+        this.timeLeft = 30;
         this.status = 'waiting'; // 'waiting', 'playing', 'finished'
+        this.startingPlayerIndex = 0;
         this.totalScores = new Map(); // id -> totalScore
         this.eliminatedIds = new Set();
     }
@@ -112,7 +113,7 @@ export class GameSession {
 
         this.phase = 'drop';
         this.droppedCount = 0;
-        this.timeLeft = 60;
+        this.timeLeft = 30;
         return true;
     }
 
@@ -140,14 +141,22 @@ export class GameSession {
         this.discardPile = [this.deck.pop()];
         this.status = 'playing';
 
-        this.turnIndex = this.players.findIndex(p => !p.isEliminated);
+        this.startingPlayerIndex++;
+        this.turnIndex = this.startingPlayerIndex % this.players.length;
+
+        let attempts = 0;
+        while (this.players[this.turnIndex].isEliminated && attempts < this.players.length) {
+            this.turnIndex = (this.turnIndex + 1) % this.players.length;
+            attempts++;
+        }
+
         if (this.turnIndex !== -1) {
             this.players[this.turnIndex].isTurn = true;
         }
 
         this.phase = 'drop';
         this.droppedCount = 0;
-        this.timeLeft = 60;
+        this.timeLeft = 30;
         return true;
     }
 
@@ -176,10 +185,15 @@ export class GameSession {
         // Skip draw check
         const topScore = cardScore(prevTop.value);
         if (this.droppedValue === topScore) {
+            if (player.hand.length === 0) {
+                this.endRound(player.id, false);
+                return { type: 'win' };
+            }
             this.nextTurn();
             return { type: 'skipDraw' };
         } else {
             this.phase = 'draw';
+            this.timeLeft = 15;
             return { type: 'mustDraw' };
         }
     }
@@ -227,7 +241,7 @@ export class GameSession {
         this.phase = 'drop';
         this.droppedCount = 0;
         this.droppedValue = 0;
-        this.timeLeft = 60;
+        this.timeLeft = 30;
     }
 
     tick() {
@@ -247,21 +261,11 @@ export class GameSession {
         }
     }
 
-    knock(playerId) {
-        const knocker = this.players[this.turnIndex];
-        if (!knocker || knocker.id !== playerId) return false; // Must be knocker's turn
-        if (this.phase !== 'drop' || this.droppedCount > 0) return false; // Must be START of turn
-        if (knocker.score > 5 || this.status !== 'playing') return false; // Must have <= 5 points
-
-        // Check for Wrong Knock
-        // If any other player has score <= knocker's score
-        const challengers = this.players.filter(p => p.id !== playerId && p.score <= knocker.score);
-        const isWrongKnock = challengers.length > 0;
-
+    endRound(winnerId, isWrongKnock, challengers = []) {
         const roundScores = {};
         this.players.forEach(p => {
             if (isWrongKnock) {
-                if (p.id === playerId) {
+                if (p.id === winnerId) {
                     roundScores[p.id] = 40;
                 } else if (challengers.some(c => c.id === p.id)) {
                     roundScores[p.id] = 0;
@@ -269,7 +273,7 @@ export class GameSession {
                     roundScores[p.id] = p.score;
                 }
             } else {
-                if (p.id === playerId) {
+                if (p.id === winnerId) {
                     roundScores[p.id] = 0;
                 } else {
                     roundScores[p.id] = p.score;
@@ -277,7 +281,6 @@ export class GameSession {
             }
         });
 
-        // Update total scores and check for elimination
         this.players.forEach(p => {
             const currentTotal = this.totalScores.get(p.id) || 0;
             const newTotal = currentTotal + roundScores[p.id];
@@ -287,10 +290,10 @@ export class GameSession {
             }
         });
 
-        // Game ends! Calculate results
         this.status = 'finished';
+        const winner = this.players.find(p => p.id === winnerId);
         this.gameResults = {
-            knocker: knocker.name,
+            knocker: winner ? winner.name : 'Unknown',
             isWrongKnock,
             roundScores: this.players.map(p => ({ name: p.name, score: roundScores[p.id] })),
             totalScores: this.players.map(p => ({
@@ -300,7 +303,20 @@ export class GameSession {
             })),
             winner: this.players.reduce((min, p) => (this.totalScores.get(p.id) < this.totalScores.get(min.id) ? p : min), this.players[0])
         };
+    }
 
+    knock(playerId) {
+        const knocker = this.players[this.turnIndex];
+        if (!knocker || knocker.id !== playerId) return false; // Must be knocker's turn
+        if (this.phase !== 'drop' || this.droppedCount > 0) return false; // Must be START of turn
+        if (knocker.score > 5 || this.status !== 'playing') return false; // Must have <= 5 points
+
+        // Check for Wrong Knock
+        // If any other player has score <= knocker's score
+        const challengers = this.players.filter(p => !p.isEliminated && p.id !== playerId && p.score <= knocker.score);
+        const isWrongKnock = challengers.length > 0;
+
+        this.endRound(playerId, isWrongKnock, challengers);
         return true;
     }
 

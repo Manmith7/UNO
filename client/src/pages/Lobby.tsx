@@ -60,7 +60,6 @@ const Lobby = () => {
     const copyRoomId = () => {
         if (roomId) {
             navigator.clipboard.writeText(roomId);
-            alert('Room ID copied!');
         }
     };
 

@@ -48,7 +48,7 @@ const VALUE_ICONS: Record<string, string> = {
     skip: '⊘', reverse: '⇄', wild: '★',
 };
 
-const TURN_SECONDS = 60;
+const TURN_SECONDS = 30;
 
 const cardScore = (v: CardValue): number => {
     if (v === 'skip' || v === 'reverse') return 10;
@@ -206,7 +206,11 @@ const Game = () => {
             if (state.status === 'playing') {
                 const me = updatedPlayers.find((p: any) => p.isMe);
                 const isMyTurn = me?.isTurn && !me?.isEliminated;
-                setMessage(isMyTurn ? "IT'S YOUR TURN!" : "WAITING FOR OPPONENT...");
+                if (!isMyTurn) {
+                    setMessage(`${state.players.find((p: any) => p.isTurn)?.name?.toUpperCase()}'S TURN`);
+                } else {
+                    setMessage(state.phase === 'drop' ? "SELECT CARDS TO DROP" : "DRAW A CARD");
+                }
             }
         });
 
@@ -275,7 +279,7 @@ const Game = () => {
     };
 
     const handleKnock = () => {
-        if (myScore >= 5) return;
+        if (myScore > 5) return;
         socketRef.current?.emit('knock', { roomId });
     };
 
@@ -296,6 +300,26 @@ const Game = () => {
             setSelectedCards([card]);
         }
     };
+
+    const [windowSize, setWindowSize] = useState({ width: window.innerWidth, height: window.innerHeight });
+
+    useEffect(() => {
+        const handleResize = () => setWindowSize({ width: window.innerWidth, height: window.innerHeight });
+        window.addEventListener('resize', handleResize);
+        return () => window.removeEventListener('resize', handleResize);
+    }, []);
+
+    const tableScale = useMemo(() => {
+        const baseWidth = 750;
+        const baseHeight = 450;
+        const scaleW = windowSize.width / baseWidth;
+        const scaleH = (windowSize.height * 0.5) / (baseHeight * 0.5); // Table takes about 50% of height
+        return Math.min(scaleW, scaleH, 1) * 0.95;
+    }, [windowSize]);
+
+    const uiScale = useMemo(() => {
+        return windowSize.width < 500 ? 0.8 : 1;
+    }, [windowSize]);
 
     return (
         <div style={{
@@ -328,40 +352,40 @@ const Game = () => {
                     onMouseEnter={e => (e.currentTarget as any).style.color = '#fff'}
                     onMouseLeave={e => (e.currentTarget as any).style.color = 'rgba(255,255,255,0.4)'}
                 >
-                    <ArrowLeft size={16} /> Quit
+                    <ArrowLeft size={16} /> {windowSize.width > 600 && 'Quit'}
                 </button>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: windowSize.width < 500 ? 6 : 12 }}>
                     <button
                         onClick={() => setShowLeaderboard(true)}
                         style={{
                             display: 'flex', alignItems: 'center', gap: 8,
                             background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
-                            borderRadius: 99, padding: '5px 16px',
-                            color: '#fff', fontSize: 11, fontWeight: 800, cursor: 'pointer',
-                            textTransform: 'uppercase', letterSpacing: 1,
+                            borderRadius: 99, padding: windowSize.width < 500 ? '5px 12px' : '5px 16px',
+                            color: '#fff', fontSize: windowSize.width < 500 ? 10 : 11, fontWeight: 800, cursor: 'pointer',
+                            textTransform: 'uppercase', letterSpacing: 1.5,
                             transition: 'all 0.2s',
                         }}
                         onMouseEnter={e => (e.currentTarget as any).style.background = 'rgba(255,255,255,0.1)'}
                         onMouseLeave={e => (e.currentTarget as any).style.background = 'rgba(255,255,255,0.05)'}
                     >
-                        <ListOrdered size={14} /> Leaderboard
+                        <ListOrdered size={windowSize.width < 500 ? 12 : 14} /> {windowSize.width > 500 && 'Leaderboard'}
                     </button>
 
                     <div style={{
                         display: 'flex', alignItems: 'center', gap: 6,
                         background: 'rgba(234,179,8,0.1)', border: '1px solid rgba(234,179,8,0.3)',
-                        borderRadius: 99, padding: '5px 14px',
-                        color: '#fde047', fontSize: 12, fontWeight: 800, letterSpacing: 1.5,
+                        borderRadius: 99, padding: windowSize.width < 500 ? '5px 10px' : '5px 14px',
+                        color: '#fde047', fontSize: windowSize.width < 500 ? 10 : 12, fontWeight: 800, letterSpacing: 1.5,
                         textTransform: 'uppercase',
                     }}>
-                        <Trophy size={14} /> Limit: {scoreLimit}
+                        <Trophy size={14} /> {windowSize.width > 500 && 'Limit:'} {scoreLimit}
                     </div>
                 </div>
 
                 <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 2 }}>Room</div>
-                    <div style={{ fontSize: 13, fontWeight: 900, color: 'rgba(255,255,255,0.55)' }}>#{roomId}</div>
+                    {windowSize.width > 600 && <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 2 }}>Room</div>}
+                    <div style={{ fontSize: windowSize.width < 500 ? 11 : 13, fontWeight: 900, color: 'rgba(255,255,255,0.55)' }}>#{roomId}</div>
                 </div>
             </div>
 
@@ -427,7 +451,13 @@ const Game = () => {
 
             {/* ── Table Area ──────────────────────────────────────────────────── */}
             <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden' }}>
-                <div style={{ position: 'relative', width: 720, height: 390 }}>
+                <div style={{
+                    position: 'relative',
+                    width: 720,
+                    height: 390,
+                    transform: `scale(${tableScale})`,
+                    transformOrigin: 'center center'
+                }}>
 
                     {/* Table surface */}
                     <div style={{
@@ -532,11 +562,11 @@ const Game = () => {
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
                             <div style={{ position: 'relative' }}>
                                 <motion.div
-                                    whileHover={phase === 'draw' && peekCard ? { y: -6, scale: 1.06 } : {}}
-                                    whileTap={phase === 'draw' && peekCard ? { scale: 0.94 } : {}}
-                                    onClick={phase === 'draw' && peekCard ? handleDrawTopDiscard : undefined}
+                                    whileHover={phase === 'draw' && !!peekCard ? { y: -6, scale: 1.06 } : {}}
+                                    whileTap={phase === 'draw' && !!peekCard ? { scale: 0.94 } : {}}
+                                    onClick={phase === 'draw' && !!peekCard ? handleDrawTopDiscard : undefined}
                                     style={{
-                                        cursor: phase === 'draw' && peekCard ? 'pointer' : 'default',
+                                        cursor: phase === 'draw' && !!peekCard ? 'pointer' : 'default',
                                         opacity: phase !== 'draw' || !peekCard ? 0.4 : 1,
                                     }}
                                 >
@@ -550,7 +580,7 @@ const Game = () => {
                                         }}>?</div>
                                     }
                                 </motion.div>
-                                {phase === 'draw' && peekCard && (
+                                {phase === 'draw' && !!peekCard && (
                                     <motion.div
                                         animate={{ scale: [1, 1.15, 1], opacity: [1, 0.6, 1] }}
                                         transition={{ repeat: Infinity, duration: 1.4 }}
@@ -606,95 +636,96 @@ const Game = () => {
             </div>
 
             {/* ── My Hand Area ────────────────────────────────────────────────── */}
-            <div style={{ flexShrink: 0, paddingBottom: 16, zIndex: 10 }}>
+            <div style={{
+                flexShrink: 0,
+                paddingBottom: windowSize.width < 500 ? 8 : 16,
+                zIndex: 10,
+                transform: `scale(${uiScale})`,
+                transformOrigin: 'bottom center'
+            }}>
 
                 {/* Action bar */}
                 <div style={{
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    gap: windowSize.width < 500 ? 12 : 28,
                     padding: '0 28px', marginBottom: 10,
+                    flexWrap: 'wrap'
                 }}>
                     {/* Score */}
                     <div style={{
                         background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
-                        borderRadius: 14, padding: '8px 18px',
+                        borderRadius: 14, padding: windowSize.width < 500 ? '6px 12px' : '8px 18px',
                         display: 'flex', alignItems: 'center', gap: 8,
                     }}>
                         <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1.5 }}>Score</span>
-                        <span style={{ fontSize: 24, fontWeight: 900 }}>{myScore}</span>
+                        <span style={{ fontSize: windowSize.width < 500 ? 18 : 24, fontWeight: 900 }}>{myScore}</span>
                     </div>
 
                     {/* Timer ring */}
-                    <div style={{ position: 'relative', width: 56, height: 56, flexShrink: 0 }}>
-                        <svg width="56" height="56" style={{ transform: 'rotate(-90deg)' }}>
-                            <circle cx="28" cy="28" r="22" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="4" />
+                    <div style={{ position: 'relative', width: windowSize.width < 500 ? 44 : 56, height: windowSize.width < 500 ? 44 : 56, flexShrink: 0 }}>
+                        <svg width={windowSize.width < 500 ? 44 : 56} height={windowSize.width < 500 ? 44 : 56} style={{ transform: 'rotate(-90deg)' }}>
+                            <circle cx={windowSize.width < 500 ? 22 : 28} cy={windowSize.width < 500 ? 22 : 28} r={windowSize.width < 500 ? 18 : 22} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="4" />
                             <circle
-                                cx="28" cy="28" r="22" fill="none"
-                                stroke={timeLeft <= 10 ? '#ef4444' : timeLeft <= 20 ? '#f97316' : '#22c55e'}
+                                cx={windowSize.width < 500 ? 22 : 28} cy={windowSize.width < 500 ? 22 : 28} r={windowSize.width < 500 ? 18 : 22} fill="none"
+                                stroke={timeLeft <= 10 ? '#ef4444' : timeLeft <= 15 ? '#f97316' : '#22c55e'}
                                 strokeWidth="4"
-                                strokeDasharray={`${2 * Math.PI * 22}`}
-                                strokeDashoffset={`${2 * Math.PI * 22 * (1 - timeLeft / TURN_SECONDS)}`}
+                                strokeDasharray={windowSize.width < 500 ? `${2 * Math.PI * 18}` : `${2 * Math.PI * 22}`}
+                                strokeDashoffset={windowSize.width < 500 ? `${2 * Math.PI * 18 * (1 - timeLeft / (phase === 'draw' ? 15 : 30))}` : `${2 * Math.PI * 22 * (1 - timeLeft / (phase === 'draw' ? 15 : 30))}`}
                                 strokeLinecap="round"
                                 style={{ transition: 'stroke-dashoffset 0.9s linear, stroke 0.3s' }}
                             />
                         </svg>
                         <div style={{
                             position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            fontSize: 14, fontWeight: 900,
-                            color: timeLeft <= 10 ? '#ef4444' : timeLeft <= 20 ? '#f97316' : '#fff',
+                            fontSize: windowSize.width < 500 ? 12 : 14, fontWeight: 900,
+                            color: timeLeft <= 10 ? '#ef4444' : timeLeft <= 15 ? '#f97316' : '#fff',
                         }}>{timeLeft}</div>
                     </div>
 
                     {/* Action buttons */}
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                         {isEliminated && (
-                            <ActionBtn label="Quit Session" color="#ef4444" onClick={() => navigate('/')} />
+                            <ActionBtn label="Quit" color="#ef4444" onClick={() => navigate('/')} />
                         )}
 
                         {gameStatus === 'waiting' && players.length > 0 && players[0].isMe && (
                             <ActionBtn label="Start Game" color="#22c55e" glow onClick={handleStartGame} />
                         )}
-                        {gameStatus === 'playing' && !isEliminated && isMyTurn && phase === 'drop' && selectedCards.length === 0 && (
-                            <div style={{
-                                padding: '8px 18px', borderRadius: 99, fontSize: 11, fontWeight: 700,
-                                color: 'rgba(255,255,255,0.3)', border: '1px dashed rgba(255,255,255,0.15)',
-                                textTransform: 'uppercase', letterSpacing: 1.2,
-                            }}>Select cards to drop</div>
-                        )}
+
                         {gameStatus === 'playing' && !isEliminated && isMyTurn && phase === 'drop' && selectedCards.length > 0 && (
                             <motion.div initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 220 }}>
-                                <ActionBtn label={`Drop ${selectedCards.length} Card${selectedCards.length > 1 ? 's' : ''}`} color="#22c55e" glow onClick={handlePlayCards} />
+                                <ActionBtn label={`Drop ${selectedCards.length}`} color="#22c55e" glow onClick={handlePlayCards} />
                             </motion.div>
                         )}
                         {gameStatus === 'playing' && !isEliminated && isMyTurn && phase === 'draw' && (
-                            <>
-                                <ActionBtn label="Draw from Deck" color="#f97316" onClick={handleDrawFromDeck} />
-                                {peekCard && <ActionBtn label="Take Top Card" color="#f97316" onClick={handleDrawTopDiscard} />}
-                            </>
+                            <div style={{ display: 'flex', gap: 6 }}>
+                                <ActionBtn label="Deck" color="#f97316" onClick={handleDrawFromDeck} />
+                                {peekCard && <ActionBtn label="Top" color="#f97316" onClick={handleDrawTopDiscard} />}
+                            </div>
+                        )}
+                        {/* Knock */}
+                        {isMyTurn && phase === 'drop' && droppedCount === 0 && (
+                            <button
+                                disabled={myScore > 5 || gameStatus !== 'playing'}
+                                onClick={handleKnock}
+                                style={{
+                                    padding: windowSize.width < 500 ? '6px 14px' : '8px 20px', borderRadius: 99, fontWeight: 900, fontSize: windowSize.width < 500 ? 10 : 12,
+                                    fontFamily: 'inherit', cursor: (myScore <= 5 && gameStatus === 'playing') ? 'pointer' : 'not-allowed',
+                                    border: 'none',
+                                    background: (myScore <= 5 && gameStatus === 'playing')
+                                        ? 'linear-gradient(135deg,#ec4899,#f43f5e)'
+                                        : 'rgba(75,85,99,0.5)',
+                                    color: (myScore <= 5 && gameStatus === 'playing') ? '#fff' : 'rgba(255,255,255,0.3)',
+                                    boxShadow: (myScore <= 5 && gameStatus === 'playing') ? '0 0 20px rgba(236,72,153,0.4)' : 'none',
+                                    textTransform: 'uppercase', letterSpacing: 1.5,
+                                    transition: 'all 0.2s',
+                                }}
+                            >
+                                <Zap size={12} style={{ display: 'inline', marginRight: 4, verticalAlign: 'middle' }} />
+                                Knock
+                            </button>
                         )}
                     </div>
-
-                    {/* Knock / Show */}
-                    {isMyTurn && phase === 'drop' && droppedCount === 0 && (
-                        <button
-                            disabled={myScore > 5 || gameStatus !== 'playing'}
-                            onClick={handleKnock}
-                            style={{
-                                padding: '8px 20px', borderRadius: 99, fontWeight: 900, fontSize: 12,
-                                fontFamily: 'inherit', cursor: (myScore <= 5 && gameStatus === 'playing') ? 'pointer' : 'not-allowed',
-                                border: 'none',
-                                background: (myScore <= 5 && gameStatus === 'playing')
-                                    ? 'linear-gradient(135deg,#ec4899,#f43f5e)'
-                                    : 'rgba(75,85,99,0.5)',
-                                color: (myScore <= 5 && gameStatus === 'playing') ? '#fff' : 'rgba(255,255,255,0.3)',
-                                boxShadow: (myScore <= 5 && gameStatus === 'playing') ? '0 0 20px rgba(236,72,153,0.4)' : 'none',
-                                textTransform: 'uppercase', letterSpacing: 1.5,
-                                transition: 'all 0.2s',
-                            }}
-                        >
-                            <Zap size={12} style={{ display: 'inline', marginRight: 4, verticalAlign: 'middle' }} />
-                            Knock
-                        </button>
-                    )}
                 </div>
 
                 {/* Cards */}
