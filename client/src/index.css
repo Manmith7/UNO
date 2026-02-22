@@ -1,0 +1,36 @@
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+    --font-outfit: "Outfit", sans-serif;
+
+    --color-uno-cream: #FDFBF2;
+    --color-uno-red: #F94C4C;
+    --color-uno-blue: #4B89FF;
+    --color-uno-green: #34A853;
+    --color-uno-pink: #FB99A8;
+    --color-uno-purple: #C7ABFF;
+}
+
+body {
+    background-color: var(--color-uno-cream);
+    font-family: var(--font-outfit);
+    margin: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+}
+
+/* Base Utility for Neo-Brutalist shadow - using tailwind syntax in components is better but this helps */
+@utility neo-shadow {
+    box-shadow: 10px 10px 0px rgba(0, 0, 0, 1);
+}
+
+@utility neo-btn-shadow {
+    box-shadow: 0px 6px 0px rgba(0, 0, 0, 0.3);
+}
+
+@utility neo-btn-shadow-active {
+    box-shadow: 0px 2px 0px rgba(0, 0, 0, 0.3);
+}
