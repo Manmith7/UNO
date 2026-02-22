@@ -136,11 +136,14 @@ io.on('connection', (socket) => {
         if (roomId && sessions.has(roomId)) {
             const session = sessions.get(roomId);
             session.removePlayer(socket.id);
-            console.log(`Player ${socket.id} removed from room ${roomId}`);
+            console.log(`Player ${socket.id} marked disconnected from room ${roomId}`);
 
-            if (session.players.length === 0) {
-                sessions.delete(roomId);
-                console.log(`Room ${roomId} deleted as it is empty`);
+            const connectedPlayers = session.players.filter(p => p.isConnected);
+            if (connectedPlayers.length === 0) {
+                // Keep session for a bit for reconnection? 
+                // For now, let's keep it but maybe delete after timeout.
+                //sessions.delete(roomId);
+                console.log(`Room ${roomId} has no connected players`);
             } else {
                 io.to(roomId).emit('gameStateUpdate', session.getState());
             }

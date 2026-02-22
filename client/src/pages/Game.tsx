@@ -24,6 +24,7 @@ interface Player {
     totalScore: number;
     isEliminated: boolean;
     isMe: boolean;
+    isConnected: boolean;
 }
 
 interface ColorConfig {
@@ -62,7 +63,6 @@ const opponentAngles = (count: number): number[] => {
     return Array.from({ length: count }, (_, i) => start + i * step);
 };
 
-// ───── Card Component ───────────────────────────────────────────────────────
 interface UnoCardProps {
     color: CardColor;
     value: CardValue;
@@ -310,11 +310,11 @@ const Game = () => {
     }, []);
 
     const tableScale = useMemo(() => {
-        const baseWidth = 750;
-        const baseHeight = 450;
-        const scaleW = windowSize.width / baseWidth;
-        const scaleH = (windowSize.height * 0.5) / (baseHeight * 0.5); // Table takes about 50% of height
-        return Math.min(scaleW, scaleH, 1) * 0.95;
+        const baseWidth = 720;
+        const baseHeight = 390;
+        const scaleW = (windowSize.width * 0.9) / baseWidth;
+        const scaleH = (windowSize.height * 0.45) / baseHeight; // Table takes about 45% of height
+        return Math.min(scaleW, scaleH, 1);
     }, [windowSize]);
 
     const uiScale = useMemo(() => {
@@ -456,7 +456,8 @@ const Game = () => {
                     width: 720,
                     height: 390,
                     transform: `scale(${tableScale})`,
-                    transformOrigin: 'center center'
+                    transformOrigin: 'center center',
+                    flexShrink: 0
                 }}>
 
                     {/* Table surface */}
@@ -828,21 +829,19 @@ const Game = () => {
                                         <tr style={{ background: 'rgba(255,255,255,0.02)', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                                             <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: 10, fontWeight: 900, opacity: 0.4, textTransform: 'uppercase' }}>Pos</th>
                                             <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: 10, fontWeight: 900, opacity: 0.4, textTransform: 'uppercase' }}>Player</th>
-                                            <th style={{ padding: '12px 16px', textAlign: 'right', fontSize: 10, fontWeight: 900, opacity: 0.4, textTransform: 'uppercase' }}>Round</th>
                                             <th style={{ padding: '12px 16px', textAlign: 'right', fontSize: 10, fontWeight: 900, opacity: 0.4, textTransform: 'uppercase' }}>Total</th>
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {[...players].sort((a, b) => (a.totalScore || a.score) - (b.totalScore || b.score)).map((p, i) => (
+                                        {players.sort((a, b) => (a.totalScore || a.score) - (b.totalScore || b.score)).map((p, i) => (
                                             <tr key={p.id} style={{ borderBottom: i === players.length - 1 ? 'none' : '1px solid rgba(255,255,255,0.03)', background: p.isMe ? 'rgba(255,255,255,0.03)' : 'transparent' }}>
                                                 <td style={{ padding: '14px 16px', fontSize: 14, fontWeight: 900, color: i === 0 ? '#fde047' : 'rgba(255,255,255,0.4)' }}>#{i + 1}</td>
                                                 <td style={{ padding: '14px 16px' }}>
-                                                    <div style={{ fontWeight: 800, fontSize: 14, color: p.isEliminated ? '#ef4444' : '#fff', textDecoration: p.isEliminated ? 'line-through' : 'none' }}>
-                                                        {p.name} {p.isMe && <span style={{ fontSize: 10, opacity: 0.5 }}>(You)</span>}
+                                                    <div style={{ fontWeight: 800, fontSize: 14, color: p.isEliminated ? '#ef4444' : '#fff', textDecoration: p.isEliminated ? 'line-through' : 'none', opacity: p.isConnected ? 1 : 0.5 }}>
+                                                        {p.name} {p.isMe && <span style={{ fontSize: 10, opacity: 0.5 }}>(You)</span>} {!p.isConnected && <span style={{ fontSize: 8, opacity: 0.5 }}>(DC)</span>}
                                                     </div>
                                                     {p.isEliminated && <div style={{ fontSize: 8, fontWeight: 900, color: '#ef4444', textTransform: 'uppercase' }}>Eliminated</div>}
                                                 </td>
-                                                <td style={{ padding: '14px 16px', textAlign: 'right', fontSize: 14, fontWeight: 700, color: 'rgba(255,255,255,0.6)' }}>+{p.score}</td>
                                                 <td style={{ padding: '14px 16px', textAlign: 'right', fontSize: 16, fontWeight: 900, color: '#fde047' }}>{p.totalScore}</td>
                                             </tr>
                                         ))}
@@ -894,13 +893,10 @@ const Game = () => {
                             <div style={{ background: 'rgba(255,255,255,0.03)', borderRadius: 24, padding: 20, marginBottom: 30 }}>
                                 <div style={{ fontSize: 10, fontWeight: 900, opacity: 0.4, textTransform: 'uppercase', letterSpacing: 2, marginBottom: 15, textAlign: 'left' }}>Leaderboard (Limit: {scoreLimit})</div>
                                 {gameResults.totalScores.sort((a: any, b: any) => a.total - b.total).map((s: any, i: number) => {
-                                    const roundScoreObj = gameResults.roundScores.find((rs: any) => rs.name === s.name);
-                                    const roundScore = roundScoreObj ? roundScoreObj.score : 0;
                                     return (
                                         <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', borderBottom: i === gameResults.totalScores.length - 1 ? 'none' : '1px solid rgba(255,255,255,0.05)' }}>
                                             <div style={{ textAlign: 'left' }}>
                                                 <div style={{ fontWeight: 800, fontSize: 14, color: s.isEliminated ? '#ef4444' : '#fff', textDecoration: s.isEliminated ? 'line-through' : 'none' }}>{s.name} {s.isEliminated ? '(ELIMINATED)' : ''}</div>
-                                                <div style={{ fontSize: 10, fontWeight: 700, opacity: 0.5 }}>+{roundScore} this round</div>
                                             </div>
                                             <div style={{ textAlign: 'right' }}>
                                                 <div style={{ fontWeight: 900, color: '#fde047', fontSize: 18 }}>{s.total}</div>

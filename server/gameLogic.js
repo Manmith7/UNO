@@ -60,6 +60,7 @@ export class GameSession {
         const existing = this.players.find(p => p.name === name);
         if (existing) {
             existing.id = id;
+            existing.isConnected = true;
             return { success: true, message: 'Re-joined' };
         }
 
@@ -72,7 +73,8 @@ export class GameSession {
             hand: [],
             score: 0,
             isTurn: false,
-            isEliminated: false
+            isEliminated: false,
+            isConnected: true
         };
         this.players.push(newPlayer);
         this.totalScores.set(id, 0);
@@ -80,9 +82,30 @@ export class GameSession {
     }
 
     removePlayer(id) {
-        this.players = this.players.filter(p => p.id !== id);
-        if (this.players.length > 0 && !this.players.find(p => p.isTurn)) {
-            this.players[0].isTurn = true;
+        const player = this.players.find(p => p.id === id);
+        if (player) {
+            player.isConnected = false;
+        }
+
+        if (this.status === 'waiting') {
+            this.players = this.players.filter(p => p.id !== id);
+        } else {
+            // If host (index 0) is disconnected, find first connected and swap to front
+            if (this.players.length > 0 && !this.players[0].isConnected) {
+                const firstConnectedIdx = this.players.findIndex(p => p.isConnected);
+                if (firstConnectedIdx !== -1 && firstConnectedIdx !== 0) {
+                    const disconnectedHost = this.players[0];
+                    const newHost = this.players[firstConnectedIdx];
+                    this.players[0] = newHost;
+                    this.players[firstConnectedIdx] = disconnectedHost;
+                    if (this.turnIndex === 0) this.turnIndex = firstConnectedIdx;
+                    else if (this.turnIndex === firstConnectedIdx) this.turnIndex = 0;
+                }
+            }
+        }
+
+        if (player && player.isTurn && this.status === 'playing') {
+            this.nextTurn();
         }
     }
 
@@ -105,8 +128,8 @@ export class GameSession {
         this.discardPile = [this.deck.pop()];
         this.status = 'playing';
 
-        // Find first non-eliminated player for turn
-        this.turnIndex = this.players.findIndex(p => !p.isEliminated);
+        // Find first connected, non-eliminated player for turn
+        this.turnIndex = this.players.findIndex(p => p.isConnected && !p.isEliminated);
         if (this.turnIndex !== -1) {
             this.players[this.turnIndex].isTurn = true;
         }
@@ -145,7 +168,7 @@ export class GameSession {
         this.turnIndex = this.startingPlayerIndex % this.players.length;
 
         let attempts = 0;
-        while (this.players[this.turnIndex].isEliminated && attempts < this.players.length) {
+        while ((this.players[this.turnIndex].isEliminated || !this.players[this.turnIndex].isConnected) && attempts < this.players.length) {
             this.turnIndex = (this.turnIndex + 1) % this.players.length;
             attempts++;
         }
@@ -226,7 +249,7 @@ export class GameSession {
         do {
             this.turnIndex = (this.turnIndex + 1) % this.players.length;
             attempts++;
-        } while (this.players[this.turnIndex].isEliminated && attempts < this.players.length);
+        } while ((this.players[this.turnIndex].isEliminated || !this.players[this.turnIndex].isConnected) && attempts < this.players.length);
 
         if (skip) {
             this.players[this.turnIndex].isTurn = false;
@@ -234,7 +257,7 @@ export class GameSession {
             do {
                 this.turnIndex = (this.turnIndex + 1) % this.players.length;
                 attempts++;
-            } while (this.players[this.turnIndex].isEliminated && attempts < this.players.length);
+            } while ((this.players[this.turnIndex].isEliminated || !this.players[this.turnIndex].isConnected) && attempts < this.players.length);
         }
 
         this.players[this.turnIndex].isTurn = true;
@@ -253,9 +276,19 @@ export class GameSession {
             // Handle timeout
             const currentPlayer = this.players[this.turnIndex];
             if (currentPlayer && currentPlayer.hand.length > 0) {
-                const drawn = this.deck.shift() || buildDeck().pop();
-                currentPlayer.hand.push(drawn);
-                this.nextTurn();
+                if (this.phase === 'drop') {
+                    // Auto draw one card and move turn
+                    const drawn = this.deck.shift() || buildDeck().pop();
+                    currentPlayer.hand.push(drawn);
+                    currentPlayer.score = currentPlayer.hand.reduce((a, c) => a + cardScore(c.value), 0);
+                    this.nextTurn();
+                } else if (this.phase === 'draw') {
+                    // Already dropped cards, must draw. Auto draw and move turn.
+                    const drawn = this.deck.shift() || buildDeck().pop();
+                    currentPlayer.hand.push(drawn);
+                    currentPlayer.score = currentPlayer.hand.reduce((a, c) => a + cardScore(c.value), 0);
+                    this.nextTurn();
+                }
             }
             return true;
         }
@@ -331,7 +364,8 @@ export class GameSession {
                 totalScore: this.totalScores.get(p.id) || 0,
                 isTurn: p.isTurn,
                 cards: p.hand.length,
-                isEliminated: p.isEliminated
+                isEliminated: p.isEliminated,
+                isConnected: p.isConnected
             })),
             discardPile: this.discardPile.slice(-10),
             phase: this.phase,
