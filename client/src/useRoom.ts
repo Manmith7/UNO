@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import socket from './socket';
 import { getPlayerName, getSeatToken } from './identity';
-import type { GameCard, GameState } from './types';
+import type { GameCard, GameState, RoundRecord } from './types';
 
 // The server sends state every second during play, so silence means trouble.
 const SILENCE_MS = 5000;
@@ -17,6 +17,7 @@ export interface RoomError {
 export function useRoom(roomId: string, scoreLimit?: number) {
     const [state, setState] = useState<GameState | null>(null);
     const [hand, setHand] = useState<GameCard[]>([]);
+    const [rounds, setRounds] = useState<RoundRecord[]>([]);
     const [error, setError] = useState<RoomError | null>(null);
     const [connected, setConnected] = useState(socket.connected);
     const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
@@ -62,6 +63,7 @@ export function useRoom(roomId: string, scoreLimit?: number) {
                 setState(next);
                 setError(null);
             },
+            roundHistory: (next: RoundRecord[]) => setRounds(next),
             playerHand: (next: GameCard[]) => setHand(next),
             joinError: (message: string, code?: RoomError['code']) => {
                 replaced.current = code === 'replaced';
@@ -115,5 +117,5 @@ export function useRoom(roomId: string, scoreLimit?: number) {
         return state?.players.find(p => p.name.toLowerCase() === name);
     }, [state]);
 
-    return { state, hand, me, error, connected, toast, drawnCardId, retry };
+    return { state, hand, rounds, me, error, connected, toast, drawnCardId, retry };
 }

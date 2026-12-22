@@ -1,4 +1,7 @@
+import { motion } from 'framer-motion';
+import { PartyPopper, Trophy } from 'lucide-react';
 import Card from './Card';
+import Confetti from './Confetti';
 import Dialog from './Dialog';
 import type { GameState, Player } from '../types';
 import { sortHand } from '../rules';
@@ -8,10 +11,11 @@ interface ResultsProps {
     me: Player;
     connected: boolean;
     onNext: () => void;
+    onShowRounds: () => void;
     onLeave: () => void;
 }
 
-export default function Results({ state, me, connected, onNext, onLeave }: ResultsProps) {
+export default function Results({ state, me, connected, onNext, onShowRounds, onLeave }: ResultsProps) {
     const results = state.gameResults;
     if (!results) return null;
 
@@ -33,8 +37,21 @@ export default function Results({ state, me, connected, onNext, onLeave }: Resul
     const canStart = connected && here.length >= 2;
     const host = state.players.find(p => p.isHost);
 
+    const iWon = isOver ? winner === me.name : reason !== 'wrong_knock' && knocker === me.name;
+    // The game's winner is everyone's moment; a round is only the winner's.
+    const bursts = isOver ? (iWon ? 5 : 2) : iWon ? 1 : 0;
+    const Icon = isOver ? Trophy : PartyPopper;
+    const banner = bursts > 0 && (
+        <div className="-mx-5 -mt-5 sm:-mx-7 sm:-mt-7 mb-5 h-24 sm:h-28 grid place-items-center bg-uno-yellow border-b-3 border-uno-ink" aria-hidden="true">
+            <motion.div initial={{ scale: 0, rotate: -35 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 11, delay: 0.1 }}>
+                <Icon size={60} strokeWidth={2.2} fill={isOver ? '#fff' : 'none'} />
+            </motion.div>
+        </div>
+    );
+
     return (
-        <Dialog title={title}>
+        <Dialog title={title} icon={banner}>
+            {bursts > 0 && <Confetti bursts={bursts} />}
             <p className="text-uno-muted font-medium mb-4 wrap-anywhere">{detail}</p>
             <table className="w-full">
                 <thead className="text-sm text-uno-muted">
@@ -62,7 +79,8 @@ export default function Results({ state, me, connected, onNext, onLeave }: Resul
                     ))}
                 </tbody>
             </table>
-            <div className="flex gap-3 mt-5">
+            <button onClick={onShowRounds} className="mt-3 min-h-11 font-bold underline underline-offset-4">See every round</button>
+            <div className="flex gap-3 mt-3">
                 <button onClick={onLeave} className="btn">Leave</button>
                 {me.isHost ? (
                     <button onClick={onNext} disabled={!canStart} className="btn px-3 flex-1 bg-uno-green text-white">{here.length < 2 ? 'Waiting for players' : isOver ? 'Play again' : 'Next round'}</button>

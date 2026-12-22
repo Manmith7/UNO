@@ -10,6 +10,7 @@ A real-time multiplayer UNO game you play in the browser with friends. Create a 
 - **Turn timer** — 30 seconds per turn (15 seconds for the draw phase), with automatic draw/skip handling on timeout so games never stall
 - **Knock mechanic** — call knock when your hand scores 5 or less; a wrong knock adds a 40-point penalty
 - **Multi-round scoring & elimination** — round scores add up across rounds, and players are eliminated at the room's limit (50, 100 or 200 points) until one winner remains
+- **Score sheet** — every round's scores, open any time during the game
 - **Host controls** — the host starts the game, the next round and a rematch; if the host disconnects, host passes to the next player automatically
 - **Live sync** — all state changes (plays, draws, timers, round results) are broadcast in real time with Socket.io
 

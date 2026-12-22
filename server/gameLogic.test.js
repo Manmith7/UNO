@@ -211,3 +211,19 @@ test('the next round needs two players who are still in and here', () => {
     s.addPlayer('new-B', 'B', 'tok-B');
     assert.equal(s.resetRound(), true);
 });
+
+test('every round is recorded, and a rematch starts a new sheet', () => {
+    const s = game(['A', 'B'], 50);
+    for (const loser of ['skip', '9', 'skip']) {
+        while (s.players[s.turnIndex].name !== 'A') s.nextTurn();
+        setHand(s, 0, [card(1, '1')]);
+        setHand(s, 1, [card(2, loser), card(3, 'reverse')]);
+        s.knock('id-A');
+        s.resetRound();
+    }
+    assert.deepEqual(s.rounds.map(r => r.scores), [{ A: 0, B: 20 }, { A: 0, B: 19 }, { A: 0, B: 20 }]);
+    assert.equal(s.status, 'game_over');
+    assert.equal(s.players[1].totalScore, 59);
+    s.playAgain();
+    assert.deepEqual(s.rounds, []);
+});

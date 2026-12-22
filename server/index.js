@@ -43,6 +43,9 @@ const syncRoom = session => {
     sendState(session);
 };
 
+// Sent only when it changes; the regular state goes out every second.
+const sendHistory = session => io.to(session.roomId).emit('roundHistory', session.rounds);
+
 const announce = (session, message) => io.to(session.roomId).emit('gameMessage', message);
 
 io.on('connection', (socket) => {
@@ -111,6 +114,7 @@ io.on('connection', (socket) => {
         }
         socket.join(id);
         socket.data.roomId = id;
+        socket.emit('roundHistory', session.rounds);
         syncRoom(session);
     });
 
@@ -135,13 +139,16 @@ io.on('connection', (socket) => {
     on('playAgain', () => {
         const session = currentSession();
         if (!session?.isHost(socket.id)) return;
-        if (session.playAgain()) syncRoom(session);
+        if (!session.playAgain()) return;
+        sendHistory(session);
+        syncRoom(session);
     });
 
     on('playCards', ({ cards }) => {
         const session = currentSession();
         const result = session?.playCards(socket.id, cards);
         if (!result) return;
+        if (result.type === 'win') sendHistory(session);
         syncRoom(session);
         if (result.type === 'skipDraw') {
             const player = session.players.find(p => p.id === socket.id);
@@ -159,7 +166,9 @@ io.on('connection', (socket) => {
 
     on('knock', () => {
         const session = currentSession();
-        if (session?.knock(socket.id)) syncRoom(session);
+        if (!session?.knock(socket.id)) return;
+        sendHistory(session);
+        syncRoom(session);
     });
 });
 

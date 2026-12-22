@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CircleHelp, LogOut, WifiOff } from 'lucide-react';
+import { CircleHelp, ListOrdered, LogOut, WifiOff } from 'lucide-react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import Card from '../components/Card';
 import Dialog from '../components/Dialog';
@@ -8,10 +8,12 @@ import Hand from '../components/Hand';
 import HowToPlay from '../components/HowToPlay';
 import Results from '../components/Results';
 import RoomNotice from '../components/RoomNotice';
+import ScoreSheet from '../components/ScoreSheet';
 import { getPlayerName } from '../identity';
 import { DRAW_SECONDS, DROP_SECONDS, KNOCK_LIMIT, cardScore, handScore, sortHand } from '../rules';
 import socket from '../socket';
 import type { GameCard, Player } from '../types';
+import { useBackGuard } from '../useBackGuard';
 import { useRoom } from '../useRoom';
 
 const Game = () => {
@@ -42,9 +44,10 @@ const Seat = ({ player, scoreLimit }: { player: Player; scoreLimit: number }) =>
 
 const GameRoom = ({ roomId }: { roomId: string }) => {
     const navigate = useNavigate();
-    const { state, hand: rawHand, me, error, connected, toast, drawnCardId, retry } = useRoom(roomId);
+    const { state, hand: rawHand, rounds, me, error, connected, toast, drawnCardId, retry } = useRoom(roomId);
     const [selectedIds, setSelectedIds] = useState<number[]>([]);
-    const [dialog, setDialog] = useState<'rules' | 'leave' | null>(null);
+    const [dialog, setDialog] = useState<'rules' | 'scores' | 'leave' | null>(null);
+    useBackGuard(!!me && !error, useCallback(() => setDialog('leave'), []));
     const hand = useMemo(() => sortHand(rawHand), [rawHand]);
 
     const isMyTurn = state?.status === 'playing' && !!me?.isTurn && connected;
@@ -113,7 +116,7 @@ const GameRoom = ({ roomId }: { roomId: string }) => {
     const draw = (fromDeck: boolean) => socket.emit('drawCard', { fromDeck });
     const leave = () => {
         socket.emit('leaveRoom');
-        navigate('/');
+        navigate('/', { replace: true });
     };
 
     const pileCard = 'w-[clamp(64px,min(19vw,15dvh),108px)]';
@@ -126,9 +129,14 @@ const GameRoom = ({ roomId }: { roomId: string }) => {
                     <LogOut size={18} /> Leave
                 </button>
                 <h1 className="font-extrabold tracking-wider">{roomId}</h1>
-                <button onClick={() => setDialog('rules')} className="min-h-11 flex items-center gap-2 font-bold px-2 rounded-xl hover:bg-white">
-                    <CircleHelp size={18} /> Rules
-                </button>
+                <div className="flex">
+                    <button onClick={() => setDialog('scores')} className="min-h-11 flex items-center gap-2 font-bold px-2 rounded-xl hover:bg-white">
+                        <ListOrdered size={18} /> Scores
+                    </button>
+                    <button onClick={() => setDialog('rules')} aria-label="Rules" className="min-h-11 min-w-11 flex items-center justify-center gap-2 font-bold px-2 rounded-xl hover:bg-white">
+                        <CircleHelp size={18} /> <span className="hidden sm:inline">Rules</span>
+                    </button>
+                </div>
             </header>
 
             <ul aria-label="Other players" className="shrink-0 grid gap-2 justify-center short:col-start-1"
@@ -216,10 +224,11 @@ const GameRoom = ({ roomId }: { roomId: string }) => {
             </section>
 
             {(state.status === 'finished' || state.status === 'game_over') && (
-                <Results state={state} me={me} connected={connected} onLeave={leave}
+                <Results state={state} me={me} connected={connected} onLeave={leave} onShowRounds={() => setDialog('scores')}
                     onNext={() => socket.emit(state.status === 'game_over' ? 'playAgain' : 'startNextRound')} />
             )}
             {dialog === 'rules' && <HowToPlay onClose={() => setDialog(null)} />}
+            {dialog === 'scores' && <ScoreSheet rounds={rounds} players={players} me={me} scoreLimit={state.scoreLimit} onClose={() => setDialog(null)} />}
             {dialog === 'leave' && (
                 <Dialog title="Leave the game?" onClose={() => setDialog(null)}>
                     <p className="mb-5">Your turns are skipped while you're away. Join room {roomId} with the same name, in this browser, to get your cards back.</p>

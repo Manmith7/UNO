@@ -3,11 +3,12 @@ import { X } from 'lucide-react';
 
 interface DialogProps {
     title: string;
+    icon?: ReactNode; // turns the title into a celebration banner
     children: ReactNode;
     onClose?: () => void; // leave out for dialogs that need an answer
 }
 
-export default function Dialog({ title, children, onClose }: DialogProps) {
+export default function Dialog({ title, icon, children, onClose }: DialogProps) {
     const ref = useRef<HTMLDialogElement>(null);
 
     const headingRef = useRef<HTMLHeadingElement>(null);
@@ -37,6 +38,7 @@ export default function Dialog({ title, children, onClose }: DialogProps) {
             className="panel m-auto w-[calc(100%-32px)] max-w-lg max-h-[88dvh] overflow-y-auto p-0 text-uno-ink"
         >
             <div className="p-5 sm:p-7">
+                {icon}
                 <div className="flex items-start justify-between gap-4 mb-4">
                     <h2 ref={headingRef} tabIndex={-1} className="min-w-0 wrap-anywhere text-2xl sm:text-3xl font-extrabold text-balance outline-none">{title}</h2>
                     {onClose && (

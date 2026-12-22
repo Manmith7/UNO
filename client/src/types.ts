@@ -26,6 +26,12 @@ export interface GameResults {
     totalScores: { name: string; total: number; isEliminated: boolean }[];
 }
 
+export interface RoundRecord {
+    knocker: string;
+    reason: GameResults['reason'];
+    scores: Record<string, number>; // by player name; players already out are missing
+}
+
 export interface GameState {
     roomId: string;
     scoreLimit: number;

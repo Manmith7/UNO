@@ -60,6 +60,7 @@ export class GameSession {
         this.status = 'waiting'; // 'waiting', 'playing', 'finished', 'game_over'
         this.startingPlayerIndex = -1;
         this.gameResults = null;
+        this.rounds = []; // one record per finished round of this game
     }
 
     // ── Players ──────────────────────────────────────────────────────────────
@@ -184,6 +185,7 @@ export class GameSession {
             p.isEliminated = false;
         });
         this.startingPlayerIndex = -1;
+        this.rounds = [];
         return this.deal();
     }
 
@@ -332,6 +334,11 @@ export class GameSession {
             if (p.totalScore >= this.scoreLimit) p.isEliminated = true;
         });
         this.players.forEach(p => { p.isTurn = false; });
+        this.rounds.push({
+            knocker: player.name,
+            reason,
+            scores: Object.fromEntries(roundScores.map(({ player: p, score }) => [p.name, score]))
+        });
 
         // Somebody always scores 0 in a round, so at least one player survives.
         const survivors = contenders.filter(p => !p.isEliminated);
