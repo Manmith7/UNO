@@ -29,11 +29,13 @@ export default function Results({ state, me, connected, onNext, onLeave }: Resul
     const rows = [...results.totalScores]
         .sort((a, b) => a.total - b.total)
         .map(total => ({ ...total, round: results.roundScores.find(r => r.name === total.name) }));
+    const here = state.players.filter(p => p.isConnected && (isOver || !p.isEliminated));
+    const canStart = connected && here.length >= 2;
     const host = state.players.find(p => p.isHost);
 
     return (
         <Dialog title={title}>
-            <p className="text-uno-muted font-medium mb-4">{detail}</p>
+            <p className="text-uno-muted font-medium mb-4 wrap-anywhere">{detail}</p>
             <table className="w-full">
                 <thead className="text-sm text-uno-muted">
                     <tr>
@@ -46,7 +48,7 @@ export default function Results({ state, me, connected, onNext, onLeave }: Resul
                     {rows.map(row => (
                         <tr key={row.name} className="border-t-2 border-uno-cream align-top">
                             <td className="py-3">
-                                <span className="font-bold break-words">{who(row.name)}</span>
+                                <span className="font-bold wrap-anywhere">{who(row.name)}</span>
                                 {row.isEliminated && <span className="ml-2 text-sm font-bold text-uno-red">Out</span>}
                                 {row.round && row.round.hand.length > 0 && (
                                     <div className="flex flex-wrap gap-1 mt-1.5">
@@ -63,9 +65,9 @@ export default function Results({ state, me, connected, onNext, onLeave }: Resul
             <div className="flex gap-3 mt-5">
                 <button onClick={onLeave} className="btn">Leave</button>
                 {me.isHost ? (
-                    <button onClick={onNext} disabled={!connected} className="btn flex-1 bg-uno-green text-white">{isOver ? 'Play again' : 'Next round'}</button>
+                    <button onClick={onNext} disabled={!canStart} className="btn px-3 flex-1 bg-uno-green text-white">{here.length < 2 ? 'Waiting for players' : isOver ? 'Play again' : 'Next round'}</button>
                 ) : (
-                    <p className="flex-1 grid place-items-center text-center font-semibold text-uno-muted">Waiting for {host?.name}</p>
+                    <p className="flex-1 min-w-0 wrap-anywhere grid place-items-center text-center font-semibold text-uno-muted">Waiting for {host?.name}</p>
                 )}
             </div>
         </Dialog>

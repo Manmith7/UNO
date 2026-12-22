@@ -1,7 +1,8 @@
 // The name in use lives in sessionStorage so that two tabs can be two players.
 // localStorage only remembers the last name to prefill the form.
 const NAME_KEY = 'uno_player_name';
-const TOKEN_KEY = 'uno_player_token';
+const SEATS_KEY = 'uno_seats';
+const MAX_SEATS = 20;
 
 function read(storage: () => Storage, key: string): string {
     try {
@@ -23,10 +24,31 @@ const randomId = () =>
     Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
 
 let currentName = read(() => sessionStorage, NAME_KEY);
-const token = read(() => sessionStorage, TOKEN_KEY) || randomId();
-write(() => sessionStorage, TOKEN_KEY, token);
 
-export const getPlayerToken = () => token;
+// Each seat (room and name) has its own secret, kept in this browser so that
+// closing the tab does not lose the seat.
+type Seat = [key: string, token: string];
+let seats: Seat[] = [];
+
+function loadSeats(): Seat[] {
+    try {
+        const saved: unknown = JSON.parse(read(() => localStorage, SEATS_KEY) || '[]');
+        return Array.isArray(saved) ? saved : [];
+    } catch {
+        return [];
+    }
+}
+
+export function getSeatToken(roomId: string, name: string): string {
+    const key = `${roomId}/${name.toLowerCase()}`;
+    const known = [...loadSeats(), ...seats].find(seat => seat[0] === key);
+    if (known) return known[1];
+    const token = randomId();
+    seats = [...loadSeats(), [key, token] satisfies Seat].slice(-MAX_SEATS);
+    write(() => localStorage, SEATS_KEY, JSON.stringify(seats));
+    return token;
+}
+
 export const getPlayerName = () => currentName;
 export const getLastName = () => currentName || read(() => localStorage, NAME_KEY);
 

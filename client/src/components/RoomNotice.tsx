@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import type { RoomError } from '../useRoom';
 
 interface RoomNoticeProps {
-    error: string | null;
+    roomId: string;
+    error: RoomError | null;
     onRetry: () => void;
 }
 
 // Full-page stand-in while a room is loading or could not be joined.
-export default function RoomNotice({ error, onRetry }: RoomNoticeProps) {
+export default function RoomNotice({ roomId, error, onRetry }: RoomNoticeProps) {
     const [slow, setSlow] = useState(false);
 
     useEffect(() => {
@@ -21,10 +23,14 @@ export default function RoomNotice({ error, onRetry }: RoomNoticeProps) {
                 {error ? (
                     <>
                         <h1 className="text-2xl font-extrabold mb-2">Couldn't join</h1>
-                        <p className="text-uno-muted mb-6">{error}</p>
+                        <p className="text-uno-muted mb-6">{error.message}</p>
                         <div className="flex gap-3">
                             <Link to="/" className="btn flex-1">Home</Link>
-                            <button onClick={onRetry} className="btn bg-uno-yellow flex-1">Try again</button>
+                            {error.code === 'name_taken' ? (
+                                <Link to={`/?room=${encodeURIComponent(roomId)}`} className="btn px-3 bg-uno-yellow flex-1">Change name</Link>
+                            ) : (
+                                <button onClick={onRetry} className="btn px-3 bg-uno-yellow flex-1">Try again</button>
+                            )}
                         </div>
                     </>
                 ) : (

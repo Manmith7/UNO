@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Card from '../components/Card';
 import HowToPlay from '../components/HowToPlay';
@@ -17,6 +17,8 @@ const Home = () => {
     const [code, setCode] = useState(invitedRoom);
     const [limit, setLimit] = useState(100);
     const [error, setError] = useState('');
+    const nameRef = useRef<HTMLInputElement>(null);
+    const codeRef = useRef<HTMLInputElement>(null);
     const [showRules, setShowRules] = useState(false);
 
     // Coming back here with the browser's back button counts as leaving.
@@ -27,8 +29,16 @@ const Home = () => {
     const handleSubmit = (event: FormEvent) => {
         event.preventDefault();
         const trimmed = name.trim();
-        if (!trimmed) return setError('Enter your name');
-        if (mode === 'join' && !code.trim()) return setError('Enter the room code');
+        if (!trimmed) {
+            setError('Enter your name');
+            nameRef.current?.focus();
+            return;
+        }
+        if (mode === 'join' && !code.trim()) {
+            setError('Enter the room code');
+            codeRef.current?.focus();
+            return;
+        }
 
         savePlayerName(trimmed);
         navigate(mode === 'create'
@@ -52,7 +62,7 @@ const Home = () => {
             <form onSubmit={handleSubmit} noValidate className="panel w-full max-w-md p-5 sm:p-7 flex flex-col gap-5">
                 <div>
                     <label htmlFor="name" className="block font-bold mb-2">Your name</label>
-                    <input id="name" className="field" value={name} maxLength={16} autoComplete="nickname"
+                    <input id="name" ref={nameRef} className="field" aria-invalid={!!error && !name.trim()} aria-describedby={error ? 'form-error' : undefined} value={name} maxLength={16} autoComplete="nickname"
                         onChange={e => { setName(e.target.value); setError(''); }} />
                 </div>
 
@@ -81,13 +91,13 @@ const Home = () => {
                 ) : (
                     <div>
                         <label htmlFor="code" className="block font-bold mb-2">Room code</label>
-                        <input id="code" className="field uppercase tracking-widest" value={code} maxLength={12}
+                        <input id="code" ref={codeRef} aria-invalid={!!error && !!name.trim()} aria-describedby={error ? 'form-error' : undefined} className="field uppercase tracking-widest" value={code} maxLength={12}
                             autoComplete="off" autoCapitalize="characters" spellCheck={false}
                             onChange={e => { setCode(e.target.value.toUpperCase()); setError(''); }} />
                     </div>
                 )}
 
-                {error && <p role="alert" className="font-semibold text-uno-red -my-1">{error}</p>}
+                {error && <p id="form-error" role="alert" className="font-semibold text-uno-red -my-1">{error}</p>}
 
                 <button type="submit" className="btn min-h-14 text-lg bg-uno-green text-white">
                     {mode === 'create' ? 'Create room' : 'Join room'}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CircleHelp, LogOut, WifiOff } from 'lucide-react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
@@ -51,10 +51,32 @@ const GameRoom = ({ roomId }: { roomId: string }) => {
     const canDrop = isMyTurn && state?.phase === 'drop';
     const canDraw = isMyTurn && state?.phase === 'draw';
 
+    // Buttons lose focus when they turn off after a move. For keyboard players,
+    // put it back on whatever the turn needs next.
+    const mainRef = useRef<HTMLElement>(null);
+    const usesKeyboard = useRef(false);
+    useEffect(() => {
+        const onKey = () => { usesKeyboard.current = true; };
+        const onPointer = () => { usesKeyboard.current = false; };
+        window.addEventListener('keydown', onKey);
+        window.addEventListener('pointerdown', onPointer);
+        return () => {
+            window.removeEventListener('keydown', onKey);
+            window.removeEventListener('pointerdown', onPointer);
+        };
+    }, []);
+    useEffect(() => {
+        const active = document.activeElement;
+        const lostFocus = !active || active === document.body || active.matches(':disabled');
+        if (!usesKeyboard.current || !lostFocus) return;
+        const next = canDraw ? '[data-deck]' : canDrop ? '[aria-label="Your cards"] button:enabled' : null;
+        if (next) mainRef.current?.querySelector<HTMLElement>(next)?.focus();
+    }, [canDraw, canDrop]);
+
     // Forget the selection once the turn moves on, for example on a timeout.
     if (!canDrop && selectedIds.length > 0) setSelectedIds([]);
 
-    if (error || !state || !me) return <RoomNotice error={error} onRetry={retry} />;
+    if (error || !state || !me) return <RoomNotice roomId={roomId} error={error} onRetry={retry} />;
     if (state.status === 'waiting') return <Navigate to={`/lobby/${roomId}`} replace />;
 
     const { players, discardPile, phase, droppedCount, timeLeft } = state;
@@ -74,7 +96,7 @@ const GameRoom = ({ roomId }: { roomId: string }) => {
             : canDraw ? 'Take a card from the deck or the pile'
                 : canDrop ? (selected.length > 0
                     ? (matches ? 'It matches, so no draw needed' : "No match, so you'll draw after this")
-                    : `Your turn. Match ${top ? cardScore(top.value) : ''} to skip the draw`)
+                    : (canKnock ? 'Your turn. Drop any card, or knock to end the round' : `Your turn. Drop any card. Match ${top ? cardScore(top.value) : ''} to skip the draw`))
                     : `${turnPlayer?.name ?? 'Someone'} is ${phase === 'draw' ? 'drawing' : 'choosing'}`;
 
     const toggleCard = (card: GameCard) => {
@@ -85,10 +107,9 @@ const GameRoom = ({ roomId }: { roomId: string }) => {
         });
     };
 
-    const drop = () => {
-        socket.emit('playCards', { cards: selected });
-        setSelectedIds([]);
-    };
+    // The selection stays until the server moves the turn on, so a drop that
+    // never arrived is still there to send again.
+    const drop = () => socket.emit('playCards', { cards: selected });
     const draw = (fromDeck: boolean) => socket.emit('drawCard', { fromDeck });
     const leave = () => {
         socket.emit('leaveRoom');
@@ -96,10 +117,10 @@ const GameRoom = ({ roomId }: { roomId: string }) => {
     };
 
     const pileCard = 'w-[clamp(64px,min(19vw,15dvh),108px)]';
-    const pickable = 'rounded-xl ring-4 ring-uno-yellow hover:-translate-y-1 transition-transform';
+    const pickable = 'rounded-xl ring-4 ring-uno-yellow hover:-translate-y-1 transition-transform focus-visible:outline-4 focus-visible:outline-offset-6 focus-visible:outline-white';
 
     return (
-        <main className="h-dvh min-h-[560px] flex flex-col gap-3 short:grid short:grid-cols-2 short:grid-rows-[auto_auto_1fr] short:min-h-[340px] short:gap-2 short:pt-1 max-w-5xl mx-auto px-3 sm:px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+        <main ref={mainRef} className="relative h-dvh min-h-[560px] flex flex-col gap-3 short:grid short:grid-cols-2 short:grid-rows-[auto_auto_1fr] short:min-h-[340px] short:gap-2 short:pt-1 max-w-5xl mx-auto px-3 sm:px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
             <header className="short:col-span-2 flex items-center justify-between shrink-0">
                 <button onClick={() => setDialog('leave')} className="min-h-11 flex items-center gap-2 font-bold px-2 rounded-xl hover:bg-white">
                     <LogOut size={18} /> Leave
@@ -115,9 +136,9 @@ const GameRoom = ({ roomId }: { roomId: string }) => {
                 {opponents.map(p => <Seat key={p.name} player={p} scoreLimit={state.scoreLimit} />)}
             </ul>
 
-            <section aria-label="Table" className="relative flex-1 min-h-36 short:col-start-1 rounded-[28px] border-3 border-uno-ink bg-uno-felt text-white flex items-center justify-center gap-5 sm:gap-10 overflow-hidden">
+            <section aria-label="Table" className="relative flex-1 min-h-34 short:col-start-1 rounded-[28px] border-3 border-uno-ink bg-uno-felt text-white flex items-center justify-center gap-5 sm:gap-10 overflow-hidden">
                 <div className="flex flex-col items-center gap-2">
-                    <button onClick={() => draw(true)} disabled={!canDraw} aria-label="Draw from the deck" className={canDraw ? pickable : 'rounded-xl'}>
+                    <button data-deck onClick={() => draw(true)} disabled={!canDraw} aria-label="Draw from the deck" className={canDraw ? pickable : 'rounded-xl'}>
                         <Card faceDown className={pileCard} />
                     </button>
                     <p className="text-sm font-semibold">Deck, {state.deckCount}</p>
@@ -152,20 +173,21 @@ const GameRoom = ({ roomId }: { roomId: string }) => {
                     <p className="text-sm font-semibold">Pick up</p>
                 </div>
 
-                <AnimatePresence>
-                    {toast && (
-                        <motion.p key={toast.id} role="status"
-                            initial={{ y: -16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ opacity: 0 }}
-                            className="absolute top-3 inset-x-3 mx-auto w-fit max-w-[92%] rounded-xl bg-white text-uno-ink border-3 border-uno-ink px-3 py-1.5 text-sm font-bold text-center">
-                            {toast.text}
-                        </motion.p>
-                    )}
-                </AnimatePresence>
             </section>
+
+            <AnimatePresence>
+                {toast && (
+                    <motion.p key={toast.id} role="status"
+                        initial={{ y: -16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ opacity: 0 }}
+                        className="absolute z-10 top-3 inset-x-3 mx-auto w-fit max-w-[92%] pointer-events-none wrap-anywhere rounded-xl bg-white border-3 border-uno-ink px-3 py-1.5 text-sm font-bold text-center">
+                        {toast.text}
+                    </motion.p>
+                )}
+            </AnimatePresence>
 
             <section aria-label="Your hand" className="shrink-0 min-w-0 short:col-start-2 short:row-start-2 short:row-span-2 short:self-center">
                 <div className={`flex items-center gap-3 rounded-2xl border-3 px-3 py-2 ${isMyTurn ? 'bg-uno-yellow border-uno-ink' : 'bg-white border-uno-ink/20'}`}>
-                    <p aria-live="polite" className="flex-1 min-w-0 font-bold leading-tight">{instruction}</p>
+                    <p aria-live="polite" className="flex-1 min-w-0 wrap-anywhere font-bold leading-tight">{instruction}</p>
                     <div className="w-20 sm:w-32 h-2.5 rounded-full bg-uno-ink/15 overflow-hidden" aria-hidden="true">
                         <div className={`h-full rounded-full transition-[width] duration-1000 ease-linear ${timeLeft <= 5 ? 'bg-uno-red' : 'bg-uno-ink'}`}
                             style={{ width: `${(timeLeft / (phase === 'draw' ? DRAW_SECONDS : DROP_SECONDS)) * 100}%` }} />
@@ -184,8 +206,9 @@ const GameRoom = ({ roomId }: { roomId: string }) => {
                             <button onClick={drop} disabled={!canDrop || selected.length === 0} className="btn flex-1 px-3 bg-uno-green text-white">
                                 {selected.length > 1 ? `Drop ${selected.length}` : 'Drop'}
                             </button>
-                            <button onClick={() => socket.emit('knock')} disabled={!canKnock} title={`Needs ${KNOCK_LIMIT} points or less`} className="btn flex-1 px-3 bg-uno-red text-white">
+                            <button onClick={() => socket.emit('knock')} disabled={!canKnock} className="btn flex-1 flex-col gap-0 px-3 leading-tight bg-uno-red text-white">
                                 Knock
+                                {points > KNOCK_LIMIT && <span className="text-xs font-semibold">at {KNOCK_LIMIT} or less</span>}
                             </button>
                         </div>
                     </>
@@ -199,7 +222,7 @@ const GameRoom = ({ roomId }: { roomId: string }) => {
             {dialog === 'rules' && <HowToPlay onClose={() => setDialog(null)} />}
             {dialog === 'leave' && (
                 <Dialog title="Leave the game?" onClose={() => setDialog(null)}>
-                    <p className="mb-5">Your turns are skipped while you're away. Join room {roomId} with the same name to get your cards back.</p>
+                    <p className="mb-5">Your turns are skipped while you're away. Join room {roomId} with the same name, in this browser, to get your cards back.</p>
                     <div className="flex gap-3">
                         <button onClick={() => setDialog(null)} className="btn flex-1">Stay</button>
                         <button onClick={leave} className="btn flex-1 bg-uno-red text-white">Leave</button>

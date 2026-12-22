@@ -4,8 +4,8 @@ A real-time multiplayer UNO game you play in the browser with friends. Create a 
 
 ## Features
 
-- **Rooms for 2–8 players** — create a room or join one with a room code; share an invite link; disconnected players re-join automatically (or by name) and keep their hand, score and seat
-- **Full round gameplay** — 7-card hands, play by matching colour or value, drop multiple same-value cards at once, draw a card or skip drawing when you can't play
+- **Rooms for 2–8 players** — create a room or join one with a room code; share an invite link; a dropped connection has 15 seconds to come back before the turn or host role moves on, and players can return to their seat from the same browser at any time
+- **Full round gameplay** — 7-card hands, drop any card, or several worth the same points; colour never matters. Match the top card's points to skip the draw, otherwise draw one
 - **Special cards** — skip and reverse (10 points each, no turn effect) and wild (0 points), with automatic reshuffling when the draw pile runs out
 - **Turn timer** — 30 seconds per turn (15 seconds for the draw phase), with automatic draw/skip handling on timeout so games never stall
 - **Knock mechanic** — call knock when your hand scores 5 or less; a wrong knock adds a 40-point penalty

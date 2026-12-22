@@ -6,6 +6,7 @@ export const DROP_SECONDS = 30;
 export const DRAW_SECONDS = 15;
 export const KNOCK_LIMIT = 5;
 export const WRONG_KNOCK_PENALTY = 40;
+export const RECONNECT_GRACE_SECONDS = 15;
 
 function shuffle(cards) {
     for (let i = cards.length - 1; i > 0; i--) {
@@ -63,27 +64,26 @@ export class GameSession {
 
     // ── Players ──────────────────────────────────────────────────────────────
 
-    // `token` identifies a browser tab, so a player can reclaim their seat even
-    // before the server has noticed that their old connection died.
+    // `token` is a secret the player's browser keeps for this seat. Names are
+    // public, so a name alone must never be enough to take a seat over.
     addPlayer(id, name, token = null) {
         const existing = this.players.find(p => p.name.toLowerCase() === name.toLowerCase());
         if (existing) {
-            const sameTab = existing.id === id || (token !== null && existing.token === token);
-            if (existing.isConnected && !sameTab) {
-                return { success: false, message: 'That name is already taken in this room' };
+            if (existing.id !== id && existing.token !== token) {
+                return { success: false, code: 'name_taken', message: 'That name is already taken in this room' };
             }
             const previousId = existing.id;
             existing.id = id;
-            existing.token = token;
             existing.isConnected = true;
+            existing.graceLeft = 0;
             this.ensureHost();
             // Everyone had left: hand the turn to somebody who is actually here.
-            if (this.status === 'playing' && !this.players[this.turnIndex].isConnected) this.nextTurn();
+            if (this.status === 'playing' && !this.canTakeTurn(this.players[this.turnIndex])) this.nextTurn();
             return { success: true, message: 'Re-joined', previousId };
         }
 
-        if (this.status !== 'waiting') return { success: false, message: 'This game has already started' };
-        if (this.players.length >= MAX_PLAYERS) return { success: false, message: 'This room is full' };
+        if (this.status !== 'waiting') return { success: false, code: 'started', message: 'This game has already started' };
+        if (this.players.length >= MAX_PLAYERS) return { success: false, code: 'full', message: 'This room is full' };
 
         this.players.push({
             id,
@@ -94,22 +94,41 @@ export class GameSession {
             totalScore: 0,
             isTurn: false,
             isEliminated: false,
-            isConnected: true
+            isConnected: true,
+            graceLeft: 0
         });
         this.ensureHost();
         return { success: true, message: 'Joined' };
     }
 
+    // The connection dropped. Hold the seat, turn and host role for a moment,
+    // because most drops are a refresh or a short network blip.
+    disconnectPlayer(id) {
+        const player = this.players.find(p => p.id === id);
+        if (!player) return;
+        player.isConnected = false;
+        player.graceLeft = RECONNECT_GRACE_SECONDS;
+    }
+
+    // Counts down held seats once a second. Returns true if anyone ran out.
+    tickGrace() {
+        const expired = this.players.filter(p => p.graceLeft > 0 && --p.graceLeft === 0);
+        expired.forEach(p => this.removePlayer(p.id));
+        return expired.length > 0;
+    }
+
+    // The player is really gone: they left, or did not come back in time.
     removePlayer(id) {
         const player = this.players.find(p => p.id === id);
         if (!player) return;
         player.isConnected = false;
+        player.graceLeft = 0;
 
         if (this.status === 'waiting') {
             this.players = this.players.filter(p => p !== player);
         } else if (this.status === 'playing' && player.isTurn) {
-            // Leaving after dropping must not dodge the draw.
-            if (this.phase === 'draw') this.giveCard(player);
+            // Leaving costs the same card as running out of time.
+            if (this.phase === 'draw' || this.presentContenders().length > 0) this.giveCard(player);
             this.nextTurn();
         }
         this.ensureHost();
@@ -118,7 +137,7 @@ export class GameSession {
     // The host is tracked by name so that seats (and turn order) never move.
     ensureHost() {
         const host = this.players.find(p => p.name === this.hostName);
-        if (host && host.isConnected) return;
+        if (host && this.isPresent(host)) return;
         const next = this.players.find(p => p.isConnected);
         if (next) this.hostName = next.name;
     }
@@ -131,28 +150,35 @@ export class GameSession {
         return this.players.some(p => p.isConnected);
     }
 
+    isPresent(player) {
+        return player.isConnected || player.graceLeft > 0;
+    }
+
     canTakeTurn(player) {
-        return player.isConnected && !player.isEliminated;
+        return this.isPresent(player) && !player.isEliminated;
+    }
+
+    presentContenders() {
+        return this.players.filter(p => p.isConnected && !p.isEliminated);
     }
 
     // ── Rounds ───────────────────────────────────────────────────────────────
 
     startGame() {
-        if (this.status !== 'waiting' || this.players.length < 2) return false;
+        if (this.status !== 'waiting' || this.presentContenders().length < 2) return false;
         return this.deal();
     }
 
     resetRound() {
-        if (this.status !== 'finished') return false;
+        if (this.status !== 'finished' || this.presentContenders().length < 2) return false;
         return this.deal();
     }
 
     // Same room, fresh scores. Anyone who has left loses their seat.
     playAgain() {
         if (this.status !== 'game_over') return false;
-        const present = this.players.filter(p => p.isConnected);
-        if (present.length < 2) return false;
-        this.players = present;
+        if (this.players.filter(p => p.isConnected).length < 2) return false;
+        this.players = this.players.filter(p => this.isPresent(p));
         this.players.forEach(p => {
             p.totalScore = 0;
             p.isEliminated = false;
@@ -162,8 +188,6 @@ export class GameSession {
     }
 
     deal() {
-        if (!this.players.some(p => this.canTakeTurn(p))) return false;
-
         this.deck = buildDeck();
         this.players.forEach(p => {
             p.hand = p.isEliminated ? [] : this.deck.splice(0, 7);
@@ -268,8 +292,9 @@ export class GameSession {
     }
 
     // Advances the clock. Returns details when a turn ran out, otherwise null.
+    // Pauses while nobody who is still in the game is connected.
     tick() {
-        if (this.status !== 'playing' || !this.hasConnectedPlayers()) return null;
+        if (this.status !== 'playing' || this.presentContenders().length === 0) return null;
         if (this.timeLeft > 0) this.timeLeft--;
         if (this.timeLeft > 0) return null;
 
@@ -308,18 +333,16 @@ export class GameSession {
         });
         this.players.forEach(p => { p.isTurn = false; });
 
-        // One player left, or everyone crossed the limit together: lowest total wins.
+        // Somebody always scores 0 in a round, so at least one player survives.
         const survivors = contenders.filter(p => !p.isEliminated);
-        const isGameOver = survivors.length <= 1;
-        const pool = survivors.length > 0 ? survivors : contenders;
-        const leader = pool.reduce((best, p) => (p.totalScore < best.totalScore ? p : best));
+        const isGameOver = survivors.length === 1;
 
         this.status = isGameOver ? 'game_over' : 'finished';
         this.gameResults = {
             knocker: player.name,
             reason,
             isWrongKnock,
-            winner: isGameOver ? leader.name : null,
+            winner: isGameOver ? survivors[0].name : null,
             roundScores: roundScores.map(({ player: p, score }) => ({
                 name: p.name,
                 score,

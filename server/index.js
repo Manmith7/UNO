@@ -25,6 +25,9 @@ app.get('/health', (req, res) => {
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
     cors: corsOptions,
+    // Notice dead connections within about 10 seconds; a turn is only 30.
+    pingInterval: 5000,
+    pingTimeout: 5000,
     maxHttpBufferSize: 10_000
 });
 
@@ -90,7 +93,7 @@ io.on('connection', (socket) => {
         let session = sessions.get(id);
         if (!session) {
             if (scoreLimit === undefined || scoreLimit === null) {
-                return socket.emit('joinError', 'Room not found. Check the code and try again.');
+                return socket.emit('joinError', 'Room not found. Check the code and try again.', 'not_found');
             }
             if (sessions.size >= MAX_ROOMS) {
                 return socket.emit('joinError', 'The server is full right now. Try again later.');
@@ -100,10 +103,10 @@ io.on('connection', (socket) => {
         }
 
         const result = session.addPlayer(socket.id, name, typeof token === 'string' ? token : null);
-        if (!result.success) return socket.emit('joinError', result.message);
+        if (!result.success) return socket.emit('joinError', result.message, result.code);
 
         if (result.previousId && result.previousId !== socket.id) {
-            io.to(result.previousId).emit('joinError', 'This game was opened in another tab');
+            io.to(result.previousId).emit('joinError', 'This game was opened in another tab', 'replaced');
             io.in(result.previousId).socketsLeave(id);
         }
         socket.join(id);
@@ -112,7 +115,12 @@ io.on('connection', (socket) => {
     });
 
     on('leaveRoom', leaveRoom);
-    socket.on('disconnect', leaveRoom);
+    socket.on('disconnect', () => {
+        const session = currentSession();
+        if (!session) return;
+        session.disconnectPlayer(socket.id);
+        sendState(session);
+    });
 
     on('startGame', () => {
         const session = currentSession();
@@ -128,7 +136,6 @@ io.on('connection', (socket) => {
         const session = currentSession();
         if (!session?.isHost(socket.id)) return;
         if (session.playAgain()) syncRoom(session);
-        else socket.emit('gameMessage', 'At least 2 players need to be here');
     });
 
     on('playCards', ({ cards }) => {
@@ -159,6 +166,7 @@ io.on('connection', (socket) => {
 // ───── Global Timer Loop ───────────────────────────────────────────────────
 setInterval(() => {
     sessions.forEach((session, roomId) => {
+        if (session.tickGrace()) syncRoom(session);
         if (!session.hasConnectedPlayers()) {
             session.emptySince ??= Date.now();
             if (Date.now() - session.emptySince > EMPTY_ROOM_TTL_MS) sessions.delete(roomId);

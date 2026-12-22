@@ -21,10 +21,11 @@ const LobbyRoom = ({ roomId }: { roomId: string }) => {
     const [copied, setCopied] = useState(false);
     const [copyFailed, setCopyFailed] = useState(false);
 
-    if (error || !state || !me) return <RoomNotice error={error} onRetry={retry} />;
+    if (error || !state || !me) return <RoomNotice roomId={roomId} error={error} onRetry={retry} />;
     if (state.status !== 'waiting') return <Navigate to={`/game/${roomId}`} replace />;
 
     const { players } = state;
+    const here = players.filter(p => p.isConnected).length;
     const host = players.find(p => p.isHost);
     const inviteUrl = `${window.location.origin}/lobby/${roomId}`;
     const canShare = typeof navigator.share === 'function';
@@ -66,12 +67,12 @@ const LobbyRoom = ({ roomId }: { roomId: string }) => {
                 <section className="panel p-5 sm:p-7">
                     <div className="flex items-baseline justify-between mb-4">
                         <h2 className="text-xl font-extrabold">Players</h2>
-                        <p className="font-semibold text-uno-muted">{players.length} of {MAX_PLAYERS}</p>
+                        <p aria-live="polite" className="font-semibold text-uno-muted">{players.length} of {MAX_PLAYERS}<span className="sr-only"> players: {players.map(p => p.name).join(', ')}</span></p>
                     </div>
                     <ul className="divide-y-2 divide-uno-cream">
                         {players.map(p => (
                             <li key={p.name} className="flex items-center justify-between gap-3 py-3 text-lg font-bold">
-                                <span className="truncate">{p.name}{p === me && <span className="text-uno-muted font-medium"> (you)</span>}</span>
+                                <span className="truncate">{p.name}{p === me && <span className="text-uno-muted font-medium"> (you)</span>}{!p.isConnected && <span className="text-uno-muted font-medium"> (reconnecting)</span>}</span>
                                 {p.isHost && <span className="text-sm font-bold bg-uno-yellow rounded-lg px-2.5 py-1">Host</span>}
                             </li>
                         ))}
@@ -82,12 +83,12 @@ const LobbyRoom = ({ roomId }: { roomId: string }) => {
                 <div className="flex gap-3">
                     <button onClick={leave} className="btn">Leave</button>
                     {me.isHost ? (
-                        <button onClick={() => socket.emit('startGame')} disabled={players.length < 2 || !connected}
-                            className="btn flex-1 bg-uno-green text-white">
-                            {players.length < 2 ? 'Waiting for a second player' : 'Start game'}
+                        <button onClick={() => socket.emit('startGame')} disabled={here < 2 || !connected}
+                            className="btn px-3 flex-1 bg-uno-green text-white">
+                            {here < 2 ? 'Waiting for players' : 'Start game'}
                         </button>
                     ) : (
-                        <p className="flex-1 grid place-items-center text-center font-semibold text-uno-muted">Waiting for {host?.name} to start</p>
+                        <p className="flex-1 min-w-0 wrap-anywhere grid place-items-center text-center font-semibold text-uno-muted">Waiting for {host?.name} to start</p>
                     )}
                 </div>
                 {!connected && <p role="status" className="text-center font-bold text-uno-red">Connection lost. Reconnecting…</p>}
