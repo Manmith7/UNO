@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import socket from './socket';
-import { getPlayerName, getSeatToken } from './identity';
+import { getPlayerKey, getPlayerName, getSeatToken } from './identity';
 import type { GameCard, GameState, RoundRecord } from './types';
 
 // The server sends state every second during play, so silence means trouble.
@@ -31,6 +31,7 @@ export function useRoom(roomId: string, scoreLimit?: number) {
             roomId,
             playerName: getPlayerName(),
             token: getSeatToken(roomId, getPlayerName()),
+            playerKey: getPlayerKey(),
             scoreLimit,
         });
     }, [roomId, scoreLimit]);

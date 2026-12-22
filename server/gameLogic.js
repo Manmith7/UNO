@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 const ALL_COLORS = ['red', 'blue', 'green', 'yellow'];
 const ALL_VALUES = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'skip', 'reverse'];
 
@@ -60,6 +62,7 @@ export class GameSession {
         this.status = 'waiting'; // 'waiting', 'playing', 'finished', 'game_over'
         this.startingPlayerIndex = -1;
         this.gameResults = null;
+        this.gameId = randomUUID(); // changes with every rematch
         this.rounds = []; // one record per finished round of this game
     }
 
@@ -67,7 +70,8 @@ export class GameSession {
 
     // `token` is a secret the player's browser keeps for this seat. Names are
     // public, so a name alone must never be enough to take a seat over.
-    addPlayer(id, name, token = null) {
+    // `playerId` only links finished games to a browser's history.
+    addPlayer(id, name, token = null, playerId = null) {
         const existing = this.players.find(p => p.name.toLowerCase() === name.toLowerCase());
         if (existing) {
             if (existing.id !== id && existing.token !== token) {
@@ -89,6 +93,7 @@ export class GameSession {
         this.players.push({
             id,
             token,
+            playerId,
             name,
             hand: [],
             score: 0,
@@ -185,6 +190,7 @@ export class GameSession {
             p.isEliminated = false;
         });
         this.startingPlayerIndex = -1;
+        this.gameId = randomUUID();
         this.rounds = [];
         return this.deal();
     }

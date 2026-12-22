@@ -32,6 +32,19 @@ export interface RoundRecord {
     scores: Record<string, number>; // by player name; players already out are missing
 }
 
+export type HistoryReply =
+    | { status: 'off' | 'error' }
+    | { status: 'ok'; played: number; won: number; games: PastGame[] };
+
+export interface PastGame {
+    id: string;
+    finishedAt: string;
+    scoreLimit: number;
+    winner: string;
+    players: { name: string; total: number; won: boolean; isMe: boolean }[];
+    rounds: { scores: { name: string; score: number }[] }[];
+}
+
 export interface GameState {
     roomId: string;
     scoreLimit: number;

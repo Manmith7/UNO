@@ -3,6 +3,7 @@ import { createServer } from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
 import { GameSession } from './gameLogic.js';
+import { createHistory, hashPlayerKey, toGameRecord } from './history.js';
 
 const EMPTY_ROOM_TTL_MS = 10 * 60 * 1000;
 const MAX_ROOMS = 5000;
@@ -32,6 +33,8 @@ const io = new Server(httpServer, {
 });
 
 const sessions = new Map();
+const history = createHistory();
+console.log(`Win history is ${history.enabled ? 'on' : 'off (MONGODB_URI is not set)'}`);
 
 const sendState = session => io.to(session.roomId).emit('gameStateUpdate', session.getState());
 
@@ -45,6 +48,12 @@ const syncRoom = session => {
 
 // Sent only when it changes; the regular state goes out every second.
 const sendHistory = session => io.to(session.roomId).emit('roundHistory', session.rounds);
+
+const finishRound = session => {
+    sendHistory(session);
+    // Saved in the background: a slow database must never hold up the game.
+    if (session.status === 'game_over') history.save(toGameRecord(session));
+};
 
 const announce = (session, message) => io.to(session.roomId).emit('gameMessage', message);
 
@@ -84,7 +93,7 @@ io.on('connection', (socket) => {
         syncRoom(session);
     };
 
-    on('joinRoom', ({ roomId, playerName, scoreLimit, token }) => {
+    on('joinRoom', ({ roomId, playerName, scoreLimit, token, playerKey }) => {
         const id = String(roomId ?? '').trim().toUpperCase().slice(0, 12);
         const name = String(playerName ?? '').trim().slice(0, 16);
         if (!id || !name) return socket.emit('joinError', 'A name and room code are needed');
@@ -105,7 +114,7 @@ io.on('connection', (socket) => {
             sessions.set(id, session);
         }
 
-        const result = session.addPlayer(socket.id, name, typeof token === 'string' ? token : null);
+        const result = session.addPlayer(socket.id, name, typeof token === 'string' ? token : null, hashPlayerKey(playerKey));
         if (!result.success) return socket.emit('joinError', result.message, result.code);
 
         if (result.previousId && result.previousId !== socket.id) {
@@ -116,6 +125,19 @@ io.on('connection', (socket) => {
         socket.data.roomId = id;
         socket.emit('roundHistory', session.rounds);
         syncRoom(session);
+    });
+
+    socket.on('getHistory', async (payload, reply) => {
+        if (typeof reply !== 'function' || isFlooding()) return;
+        const playerId = hashPlayerKey(payload?.playerKey);
+        if (!history.enabled) return reply({ status: 'off' });
+        if (!playerId) return reply({ status: 'error' });
+        try {
+            reply({ status: 'ok', ...await history.forPlayer(playerId) });
+        } catch (error) {
+            console.error('Loading history failed:', error.message);
+            reply({ status: 'error' });
+        }
     });
 
     on('leaveRoom', leaveRoom);
@@ -148,7 +170,7 @@ io.on('connection', (socket) => {
         const session = currentSession();
         const result = session?.playCards(socket.id, cards);
         if (!result) return;
-        if (result.type === 'win') sendHistory(session);
+        if (result.type === 'win') finishRound(session);
         syncRoom(session);
         if (result.type === 'skipDraw') {
             const player = session.players.find(p => p.id === socket.id);
@@ -167,7 +189,7 @@ io.on('connection', (socket) => {
     on('knock', () => {
         const session = currentSession();
         if (!session?.knock(socket.id)) return;
-        sendHistory(session);
+        finishRound(session);
         syncRoom(session);
     });
 });
@@ -199,7 +221,8 @@ httpServer.listen(PORT, () => {
 
 for (const signal of ['SIGTERM', 'SIGINT']) {
     process.on(signal, () => {
-        io.close(() => process.exit(0));
-        setTimeout(() => process.exit(0), 5000).unref();
+        io.close();
+        history.close().catch(() => {}).finally(() => process.exit(0));
+        setTimeout(() => process.exit(0), 8000).unref();
     });
 }

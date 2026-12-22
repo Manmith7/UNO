@@ -58,6 +58,20 @@ export function savePlayerName(name: string) {
     write(() => localStorage, NAME_KEY, name);
 }
 
+// Links finished games to this browser. Treat it like a password: whoever has
+// it can read this player's history.
+const PLAYER_KEY = 'uno_player_key';
+let playerKey = '';
+
+export function getPlayerKey(): string {
+    playerKey ||= read(() => localStorage, PLAYER_KEY);
+    if (!playerKey) {
+        playerKey = randomId();
+        write(() => localStorage, PLAYER_KEY, playerKey);
+    }
+    return playerKey;
+}
+
 // No 0/O or 1/I, so codes survive being read out loud.
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 

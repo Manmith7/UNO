@@ -11,6 +11,7 @@ A real-time multiplayer UNO game you play in the browser with friends. Create a 
 - **Knock mechanic** — call knock when your hand scores 5 or less; a wrong knock adds a 40-point penalty
 - **Multi-round scoring & elimination** — round scores add up across rounds, and players are eliminated at the room's limit (50, 100 or 200 points) until one winner remains
 - **Score sheet** — every round's scores, open any time during the game
+- **Win history** — finished games are saved to MongoDB; "Your games" on the home page shows wins, scores and rounds for this browser (no account needed)
 - **Host controls** — the host starts the game, the next round and a rematch; if the host disconnects, host passes to the next player automatically
 - **Live sync** — all state changes (plays, draws, timers, round results) are broadcast in real time with Socket.io
 
@@ -50,6 +51,8 @@ In development the client connects to port 3001 on the same machine.
 | Client | `VITE_SERVER_URL` (optional) | Game server address, defaults to the hosted server |
 | Server | `PORT` (optional) | Defaults to 3001 |
 | Server | `CLIENT_ORIGIN` (optional) | Comma-separated site addresses allowed to connect, defaults to any |
+| Server | `MONGODB_URI` (optional) | MongoDB address for win history; history is off without it |
+| Server | `MONGODB_DB` (optional) | Database name, defaults to `uno` |
 
 Rooms live in the server's memory: restarting the server ends running games, and it must run as a single instance.
 
@@ -61,5 +64,6 @@ UNO/
 │   └── src/             # socket.ts, components, pages
 └── server/              # Express + Socket.io game server
     ├── index.js         # Socket events, rooms, timers
+    ├── history.js       # Saves finished games to MongoDB
     └── gameLogic.js     # Deck, plays, scoring, elimination
 ```

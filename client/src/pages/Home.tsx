@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Card from '../components/Card';
+import GameHistory from '../components/GameHistory';
 import HowToPlay from '../components/HowToPlay';
 import { generateRoomCode, getLastName, savePlayerName } from '../identity';
 import socket from '../socket';
@@ -19,7 +20,7 @@ const Home = () => {
     const [error, setError] = useState('');
     const nameRef = useRef<HTMLInputElement>(null);
     const codeRef = useRef<HTMLInputElement>(null);
-    const [showRules, setShowRules] = useState(false);
+    const [dialog, setDialog] = useState<'rules' | 'history' | null>(null);
 
     // Coming back here with the browser's back button counts as leaving.
     useEffect(() => {
@@ -104,8 +105,12 @@ const Home = () => {
                 </button>
             </form>
 
-            <button onClick={() => setShowRules(true)} className="min-h-11 px-3 font-bold underline underline-offset-4">How to play</button>
-            {showRules && <HowToPlay onClose={() => setShowRules(false)} />}
+            <div className="flex gap-4">
+                <button onClick={() => setDialog('history')} className="min-h-11 px-3 font-bold underline underline-offset-4">Your games</button>
+                <button onClick={() => setDialog('rules')} className="min-h-11 px-3 font-bold underline underline-offset-4">How to play</button>
+            </div>
+            {dialog === 'history' && <GameHistory onClose={() => setDialog(null)} />}
+            {dialog === 'rules' && <HowToPlay onClose={() => setDialog(null)} />}
         </main>
     );
 };
