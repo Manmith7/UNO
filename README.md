@@ -4,13 +4,13 @@ A real-time multiplayer UNO game you play in the browser with friends. Create a 
 
 ## Features
 
-- **Rooms for 2–8 players** — create a room or join one with a room code; disconnected players can re-join by name and get their hand back
+- **Rooms for 2–8 players** — create a room or join one with a room code; share an invite link; disconnected players re-join automatically (or by name) and keep their hand, score and seat
 - **Full round gameplay** — 7-card hands, play by matching colour or value, drop multiple same-value cards at once, draw a card or skip drawing when you can't play
-- **Special cards** — skip, reverse and wild cards in the deck, with automatic reshuffling when the draw pile runs out
+- **Special cards** — skip and reverse (10 points each, no turn effect) and wild (0 points), with automatic reshuffling when the draw pile runs out
 - **Turn timer** — 30 seconds per turn (15 seconds for the draw phase), with automatic draw/skip handling on timeout so games never stall
 - **Knock mechanic** — call knock when your hand scores 5 or less; a wrong knock adds a 40-point penalty
-- **Multi-round scoring & elimination** — round scores add up across rounds, and players are eliminated at the 100-point limit until one winner remains
-- **Host controls** — the host starts the game and the next round; if the host disconnects, host passes to the next player automatically
+- **Multi-round scoring & elimination** — round scores add up across rounds, and players are eliminated at the room's limit (50, 100 or 200 points) until one winner remains
+- **Host controls** — the host starts the game, the next round and a rematch; if the host disconnects, host passes to the next player automatically
 - **Live sync** — all state changes (plays, draws, timers, round results) are broadcast in real time with Socket.io
 
 ## Tech stack
@@ -26,6 +26,7 @@ A real-time multiplayer UNO game you play in the browser with friends. Create a 
 cd server
 npm install
 npm run dev     # runs the game server with nodemon on port 3001 (npm start also works)
+npm test        # game rule tests
 ```
 
 ### Client
@@ -37,6 +38,19 @@ npm run dev     # starts the Vite dev server
 ```
 
 Then open the client in your browser, create a room, and share the room code with your friends.
+
+In development the client connects to port 3001 on the same machine.
+
+## Deployment
+
+| Where | Setting | Meaning |
+| --- | --- | --- |
+| Client | Root directory `client` | `client/vercel.json` sends every page to the app, so room links and refreshes work |
+| Client | `VITE_SERVER_URL` (optional) | Game server address, defaults to the hosted server |
+| Server | `PORT` (optional) | Defaults to 3001 |
+| Server | `CLIENT_ORIGIN` (optional) | Comma-separated site addresses allowed to connect, defaults to any |
+
+Rooms live in the server's memory: restarting the server ends running games, and it must run as a single instance.
 
 ## Project structure
 

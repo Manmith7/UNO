@@ -1,36 +1,89 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
+/* Phones held sideways: too short to stack everything. */
+@custom-variant short (@media (orientation: landscape) and (max-height: 520px));
+
 @theme {
-    --font-outfit: "Outfit", sans-serif;
+    --font-outfit: "Outfit", system-ui, sans-serif;
 
-    --color-uno-cream: #FDFBF2;
-    --color-uno-red: #F94C4C;
-    --color-uno-blue: #4B89FF;
-    --color-uno-green: #34A853;
-    --color-uno-pink: #FB99A8;
-    --color-uno-purple: #C7ABFF;
+    --color-uno-cream: #fdf6e3;
+    --color-uno-ink: #17140f;
+    --color-uno-muted: #665f52;
+    --color-uno-red: #d92d32;
+    --color-uno-blue: #1f63d6;
+    --color-uno-green: #1b8243;
+    --color-uno-yellow: #ffc61a;
+    --color-uno-felt: #17573c;
 }
 
-body {
-    background-color: var(--color-uno-cream);
-    font-family: var(--font-outfit);
-    margin: 0;
-    display: flex;
-    justify-content: center;
+@layer base {
+    body {
+        margin: 0;
+        min-height: 100dvh;
+        background-color: var(--color-uno-cream);
+        color: var(--color-uno-ink);
+        font-family: var(--font-outfit);
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; }
+
+    :focus-visible {
+        outline: 3px solid var(--color-uno-blue);
+        outline-offset: 3px;
+    }
+}
+
+@utility panel {
+    background: #fff;
+    border: 3px solid var(--color-uno-ink);
+    border-radius: 24px;
+    box-shadow: 6px 6px 0 var(--color-uno-ink);
+}
+
+@utility btn {
+    display: inline-flex;
     align-items: center;
-    min-height: 100vh;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 0 20px;
+    border: 3px solid var(--color-uno-ink);
+    border-radius: 14px;
+    background: #fff;
+    font-weight: 700;
+    white-space: nowrap;
+    box-shadow: 0 4px 0 var(--color-uno-ink);
+    transition: transform 0.1s, box-shadow 0.1s, background-color 0.15s;
+
+    &:active:not(:disabled) {
+        transform: translateY(4px);
+        box-shadow: 0 0 0 var(--color-uno-ink);
+    }
+    &:disabled {
+        background: #e9e2d0;
+        color: #766f61;
+        border-color: #b5ad9b;
+        box-shadow: none;
+    }
 }
 
-/* Base Utility for Neo-Brutalist shadow - using tailwind syntax in components is better but this helps */
-@utility neo-shadow {
-    box-shadow: 10px 10px 0px rgba(0, 0, 0, 1);
+@utility field {
+    width: 100%;
+    min-height: 52px;
+    padding: 0 16px;
+    border: 3px solid var(--color-uno-ink);
+    border-radius: 14px;
+    background: #fff;
+    font-size: 18px;
+    font-weight: 600;
+
+    &::placeholder { color: #8a8273; font-weight: 500; }
 }
 
-@utility neo-btn-shadow {
-    box-shadow: 0px 6px 0px rgba(0, 0, 0, 0.3);
-}
+dialog::backdrop { background: rgb(23 20 15 / 0.65); }
 
-@utility neo-btn-shadow-active {
-    box-shadow: 0px 2px 0px rgba(0, 0, 0, 0.3);
+@media (prefers-reduced-motion: reduce) {
+    * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }

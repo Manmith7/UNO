@@ -1,6 +1,20 @@
 const ALL_COLORS = ['red', 'blue', 'green', 'yellow'];
 const ALL_VALUES = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'skip', 'reverse'];
 
+export const MAX_PLAYERS = 8;
+export const DROP_SECONDS = 30;
+export const DRAW_SECONDS = 15;
+export const KNOCK_LIMIT = 5;
+export const WRONG_KNOCK_PENALTY = 40;
+
+function shuffle(cards) {
+    for (let i = cards.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [cards[i], cards[j]] = [cards[j], cards[i]];
+    }
+    return cards;
+}
+
 export function buildDeck() {
     const deck = [];
     let id = 1000;
@@ -13,7 +27,7 @@ export function buildDeck() {
     for (let i = 0; i < 8; i++) {
         deck.push({ id: id++, color: 'wild', value: 'wild' });
     }
-    return deck.sort(() => Math.random() - 0.5);
+    return shuffle(deck);
 }
 
 export function cardScore(value) {
@@ -22,337 +36,306 @@ export function cardScore(value) {
     return parseInt(value, 10) || 0;
 }
 
-export function validateMove(card, topCard) {
-    // If top card is wild, any color matches? 
-    // Wait, existing Game.tsx logic says: 
-    // const allSame = selectedCards.every(c => cardScore(c.value) === baseScore);
-    // It seems the game is multiple cards of SAME VALUE drop.
-    // And it doesn't strictly check color match with top card for dropping, 
-    // but it does have a skip-draw check if value matches.
-
-    // Actually, looking at handlePlayCards in Game.tsx:
-    // "All dropped cards must share the same score value!"
-    // It doesn't seem to check color/value against topCard for *dropping*.
-    // But it check matches for *skipping* the draw.
-    return true;
+export function normalizeScoreLimit(value) {
+    const limit = Math.round(Number(value));
+    if (!Number.isFinite(limit) || limit <= 0) return 100;
+    return Math.min(1000, Math.max(20, limit));
 }
+
+const handScore = hand => hand.reduce((sum, card) => sum + cardScore(card.value), 0);
 
 export class GameSession {
     constructor(roomId, scoreLimit = 100) {
         this.roomId = roomId;
-        this.scoreLimit = scoreLimit;
+        this.scoreLimit = normalizeScoreLimit(scoreLimit);
         this.players = [];
-        this.deck = buildDeck();
+        this.hostName = null;
+        this.deck = [];
         this.discardPile = [];
         this.turnIndex = 0;
         this.phase = 'drop'; // 'drop' or 'draw'
-        this.droppedValue = 0;
         this.droppedCount = 0;
-        this.timeLeft = 30;
-        this.status = 'waiting'; // 'waiting', 'playing', 'finished'
-        this.startingPlayerIndex = 0;
-        this.totalScores = new Map(); // id -> totalScore
-        this.eliminatedIds = new Set();
+        this.timeLeft = DROP_SECONDS;
+        this.status = 'waiting'; // 'waiting', 'playing', 'finished', 'game_over'
+        this.startingPlayerIndex = -1;
+        this.gameResults = null;
     }
 
-    addPlayer(id, name) {
-        // Find if player with this name already exists (re-join)
-        const existing = this.players.find(p => p.name === name);
+    // ── Players ──────────────────────────────────────────────────────────────
+
+    // `token` identifies a browser tab, so a player can reclaim their seat even
+    // before the server has noticed that their old connection died.
+    addPlayer(id, name, token = null) {
+        const existing = this.players.find(p => p.name.toLowerCase() === name.toLowerCase());
         if (existing) {
+            const sameTab = existing.id === id || (token !== null && existing.token === token);
+            if (existing.isConnected && !sameTab) {
+                return { success: false, message: 'That name is already taken in this room' };
+            }
+            const previousId = existing.id;
             existing.id = id;
+            existing.token = token;
             existing.isConnected = true;
-            return { success: true, message: 'Re-joined' };
+            this.ensureHost();
+            // Everyone had left: hand the turn to somebody who is actually here.
+            if (this.status === 'playing' && !this.players[this.turnIndex].isConnected) this.nextTurn();
+            return { success: true, message: 'Re-joined', previousId };
         }
 
-        if (this.players.length >= 8) return { success: false, message: 'Room is full' };
-        if (this.status !== 'waiting') return { success: false, message: 'Game already in progress' };
+        if (this.status !== 'waiting') return { success: false, message: 'This game has already started' };
+        if (this.players.length >= MAX_PLAYERS) return { success: false, message: 'This room is full' };
 
-        const newPlayer = {
+        this.players.push({
             id,
+            token,
             name,
             hand: [],
             score: 0,
+            totalScore: 0,
             isTurn: false,
             isEliminated: false,
             isConnected: true
-        };
-        this.players.push(newPlayer);
-        this.totalScores.set(id, 0);
+        });
+        this.ensureHost();
         return { success: true, message: 'Joined' };
     }
 
     removePlayer(id) {
         const player = this.players.find(p => p.id === id);
-        if (player) {
-            player.isConnected = false;
-        }
+        if (!player) return;
+        player.isConnected = false;
 
         if (this.status === 'waiting') {
-            this.players = this.players.filter(p => p.id !== id);
-        } else {
-            // If host (index 0) is disconnected, find first connected and swap to front
-            if (this.players.length > 0 && !this.players[0].isConnected) {
-                const firstConnectedIdx = this.players.findIndex(p => p.isConnected);
-                if (firstConnectedIdx !== -1 && firstConnectedIdx !== 0) {
-                    const disconnectedHost = this.players[0];
-                    const newHost = this.players[firstConnectedIdx];
-                    this.players[0] = newHost;
-                    this.players[firstConnectedIdx] = disconnectedHost;
-                    if (this.turnIndex === 0) this.turnIndex = firstConnectedIdx;
-                    else if (this.turnIndex === firstConnectedIdx) this.turnIndex = 0;
-                }
-            }
-        }
-
-        if (player && player.isTurn && this.status === 'playing') {
+            this.players = this.players.filter(p => p !== player);
+        } else if (this.status === 'playing' && player.isTurn) {
+            // Leaving after dropping must not dodge the draw.
+            if (this.phase === 'draw') this.giveCard(player);
             this.nextTurn();
         }
+        this.ensureHost();
     }
 
+    // The host is tracked by name so that seats (and turn order) never move.
+    ensureHost() {
+        const host = this.players.find(p => p.name === this.hostName);
+        if (host && host.isConnected) return;
+        const next = this.players.find(p => p.isConnected);
+        if (next) this.hostName = next.name;
+    }
+
+    isHost(id) {
+        return this.players.some(p => p.id === id && p.name === this.hostName);
+    }
+
+    hasConnectedPlayers() {
+        return this.players.some(p => p.isConnected);
+    }
+
+    canTakeTurn(player) {
+        return player.isConnected && !player.isEliminated;
+    }
+
+    // ── Rounds ───────────────────────────────────────────────────────────────
+
     startGame() {
-        const activePlayers = this.players.filter(p => !p.isEliminated);
-        if (activePlayers.length < 2) return false;
-
-        this.deck = buildDeck();
-        this.players.forEach(p => {
-            if (!p.isEliminated) {
-                p.hand = this.deck.splice(0, 7);
-                p.score = p.hand.reduce((a, c) => a + cardScore(c.value), 0);
-            } else {
-                p.hand = [];
-                p.score = 0;
-            }
-            p.isTurn = false;
-        });
-
-        this.discardPile = [this.deck.pop()];
-        this.status = 'playing';
-
-        // Find first connected, non-eliminated player for turn
-        this.turnIndex = this.players.findIndex(p => p.isConnected && !p.isEliminated);
-        if (this.turnIndex !== -1) {
-            this.players[this.turnIndex].isTurn = true;
-        }
-
-        this.phase = 'drop';
-        this.droppedCount = 0;
-        this.timeLeft = 30;
-        return true;
+        if (this.status !== 'waiting' || this.players.length < 2) return false;
+        return this.deal();
     }
 
     resetRound() {
         if (this.status !== 'finished') return false;
+        return this.deal();
+    }
 
-        const activePlayers = this.players.filter(p => !p.isEliminated);
-        if (activePlayers.length < 2) {
-            this.status = 'game_over';
-            return false;
-        }
+    // Same room, fresh scores. Anyone who has left loses their seat.
+    playAgain() {
+        if (this.status !== 'game_over') return false;
+        const present = this.players.filter(p => p.isConnected);
+        if (present.length < 2) return false;
+        this.players = present;
+        this.players.forEach(p => {
+            p.totalScore = 0;
+            p.isEliminated = false;
+        });
+        this.startingPlayerIndex = -1;
+        return this.deal();
+    }
+
+    deal() {
+        if (!this.players.some(p => this.canTakeTurn(p))) return false;
 
         this.deck = buildDeck();
         this.players.forEach(p => {
-            if (!p.isEliminated) {
-                p.hand = this.deck.splice(0, 7);
-                p.score = p.hand.reduce((a, c) => a + cardScore(c.value), 0);
-            } else {
-                p.hand = [];
-                p.score = 0;
-            }
+            p.hand = p.isEliminated ? [] : this.deck.splice(0, 7);
+            p.score = handScore(p.hand);
             p.isTurn = false;
         });
-
         this.discardPile = [this.deck.pop()];
+        this.gameResults = null;
         this.status = 'playing';
 
-        this.startingPlayerIndex++;
-        this.turnIndex = this.startingPlayerIndex % this.players.length;
-
-        let attempts = 0;
-        while ((this.players[this.turnIndex].isEliminated || !this.players[this.turnIndex].isConnected) && attempts < this.players.length) {
-            this.turnIndex = (this.turnIndex + 1) % this.players.length;
-            attempts++;
-        }
-
-        if (this.turnIndex !== -1) {
-            this.players[this.turnIndex].isTurn = true;
-        }
-
-        this.phase = 'drop';
-        this.droppedCount = 0;
-        this.timeLeft = 30;
+        do {
+            this.startingPlayerIndex = (this.startingPlayerIndex + 1) % this.players.length;
+        } while (!this.canTakeTurn(this.players[this.startingPlayerIndex]));
+        this.beginTurn(this.startingPlayerIndex);
         return true;
     }
 
+    beginTurn(index) {
+        this.players.forEach((p, i) => { p.isTurn = i === index; });
+        this.turnIndex = index;
+        this.phase = 'drop';
+        this.droppedCount = 0;
+        this.timeLeft = DROP_SECONDS;
+    }
+
+    nextTurn() {
+        const count = this.players.length;
+        for (let step = 1; step <= count; step++) {
+            const index = (this.turnIndex + step) % count;
+            if (this.canTakeTurn(this.players[index])) return this.beginTurn(index);
+        }
+        this.beginTurn(this.turnIndex); // nobody is here; hold until someone returns
+    }
+
+    // ── Moves ────────────────────────────────────────────────────────────────
+
     playCards(playerId, cards) {
         const player = this.players.find(p => p.id === playerId);
-        if (!player || !player.isTurn || this.phase !== 'drop') return false;
+        if (this.status !== 'playing' || !player?.isTurn || this.phase !== 'drop') return false;
+        if (!Array.isArray(cards) || cards.length === 0) return false;
 
-        // Validate all same value
-        const baseScore = cardScore(cards[0].value);
-        if (!cards.every(c => cardScore(c.value) === baseScore)) return false;
+        // Only trust the ids; look the real cards up in the player's hand.
+        const ids = new Set(cards.map(c => c?.id));
+        const played = player.hand.filter(c => ids.has(c.id));
+        if (played.length !== cards.length) return false;
 
-        // Remove from hand
-        const cardIds = new Set(cards.map(c => c.id));
-        player.hand = player.hand.filter(c => !cardIds.has(c.id));
+        const value = cardScore(played[0].value);
+        if (!played.every(c => cardScore(c.value) === value)) return false;
 
-        // Add to discard
-        const prevTop = this.discardPile[this.discardPile.length - 1];
-        this.discardPile.push(...cards);
+        const previousTop = this.discardPile[this.discardPile.length - 1];
+        player.hand = player.hand.filter(c => !ids.has(c.id));
+        player.score = handScore(player.hand);
+        this.discardPile.push(...played);
+        this.droppedCount = played.length;
 
-        this.droppedValue = baseScore;
-        this.droppedCount = cards.length;
-
-        // Update score
-        player.score = player.hand.reduce((a, c) => a + cardScore(c.value), 0);
-
-        // Skip draw check
-        const topScore = cardScore(prevTop.value);
-        if (this.droppedValue === topScore) {
-            if (player.hand.length === 0) {
-                this.endRound(player.id, false);
-                return { type: 'win' };
-            }
-            this.nextTurn();
-            return { type: 'skipDraw' };
-        } else {
+        if (value !== cardScore(previousTop.value)) {
             this.phase = 'draw';
-            this.timeLeft = 15;
+            this.timeLeft = DRAW_SECONDS;
             return { type: 'mustDraw' };
         }
+        if (player.hand.length === 0) {
+            this.endRound(player, 'empty');
+            return { type: 'win' };
+        }
+        this.nextTurn();
+        return { type: 'skipDraw' };
     }
 
     drawCard(playerId, fromDeck = true) {
         const player = this.players.find(p => p.id === playerId);
-        if (!player || !player.isTurn || this.phase !== 'draw') return false;
+        if (this.status !== 'playing' || !player?.isTurn || this.phase !== 'draw') return false;
 
-        let drawnCard;
+        let card;
         if (fromDeck) {
-            if (this.deck.length === 0) return false;
-            drawnCard = this.deck.shift();
+            card = this.giveCard(player);
         } else {
-            // Draw from discard (peekCard logic)
-            const idx = this.discardPile.length - this.droppedCount - 1;
-            if (idx < 0) return false;
-            drawnCard = this.discardPile.splice(idx, 1)[0];
+            // The card that was on top before this player's drop.
+            const index = this.discardPile.length - this.droppedCount - 1;
+            if (index < 0) return false;
+            card = this.discardPile.splice(index, 1)[0];
+            player.hand.push(card);
+            player.score = handScore(player.hand);
         }
-
-        player.hand.push(drawnCard);
-        player.score = player.hand.reduce((a, c) => a + cardScore(c.value), 0);
         this.nextTurn();
-        return drawnCard;
+        return { card };
     }
 
-    nextTurn(skip = false) {
-        this.players[this.turnIndex].isTurn = false;
-
-        let attempts = 0;
-        do {
-            this.turnIndex = (this.turnIndex + 1) % this.players.length;
-            attempts++;
-        } while ((this.players[this.turnIndex].isEliminated || !this.players[this.turnIndex].isConnected) && attempts < this.players.length);
-
-        if (skip) {
-            this.players[this.turnIndex].isTurn = false;
-            attempts = 0;
-            do {
-                this.turnIndex = (this.turnIndex + 1) % this.players.length;
-                attempts++;
-            } while ((this.players[this.turnIndex].isEliminated || !this.players[this.turnIndex].isConnected) && attempts < this.players.length);
+    // Moves one card from the deck to the player, reshuffling the discard pile
+    // when the deck runs out. Returns null if every card is already in a hand.
+    giveCard(player) {
+        if (this.deck.length === 0) {
+            const keep = this.droppedCount + 1; // the last drop and the card under it
+            const reusable = this.discardPile.splice(0, Math.max(0, this.discardPile.length - keep));
+            this.deck = shuffle(reusable);
         }
-
-        this.players[this.turnIndex].isTurn = true;
-        this.phase = 'drop';
-        this.droppedCount = 0;
-        this.droppedValue = 0;
-        this.timeLeft = 30;
+        const card = this.deck.shift() ?? null;
+        if (card) {
+            player.hand.push(card);
+            player.score = handScore(player.hand);
+        }
+        return card;
     }
 
+    // Advances the clock. Returns details when a turn ran out, otherwise null.
     tick() {
-        if (this.status !== 'playing') return false;
-        if (this.timeLeft > 0) {
-            this.timeLeft--;
-            return true;
-        } else {
-            // Handle timeout
-            const currentPlayer = this.players[this.turnIndex];
-            if (currentPlayer && currentPlayer.hand.length > 0) {
-                if (this.phase === 'drop') {
-                    // Auto draw one card and move turn
-                    const drawn = this.deck.shift() || buildDeck().pop();
-                    currentPlayer.hand.push(drawn);
-                    currentPlayer.score = currentPlayer.hand.reduce((a, c) => a + cardScore(c.value), 0);
-                    this.nextTurn();
-                } else if (this.phase === 'draw') {
-                    // Already dropped cards, must draw. Auto draw and move turn.
-                    const drawn = this.deck.shift() || buildDeck().pop();
-                    currentPlayer.hand.push(drawn);
-                    currentPlayer.score = currentPlayer.hand.reduce((a, c) => a + cardScore(c.value), 0);
-                    this.nextTurn();
-                }
-            }
-            return true;
-        }
-    }
+        if (this.status !== 'playing' || !this.hasConnectedPlayers()) return null;
+        if (this.timeLeft > 0) this.timeLeft--;
+        if (this.timeLeft > 0) return null;
 
-    endRound(winnerId, isWrongKnock, challengers = []) {
-        const roundScores = {};
-        this.players.forEach(p => {
-            if (isWrongKnock) {
-                if (p.id === winnerId) {
-                    roundScores[p.id] = 40;
-                } else if (challengers.some(c => c.id === p.id)) {
-                    roundScores[p.id] = 0;
-                } else {
-                    roundScores[p.id] = p.score;
-                }
-            } else {
-                if (p.id === winnerId) {
-                    roundScores[p.id] = 0;
-                } else {
-                    roundScores[p.id] = p.score;
-                }
-            }
-        });
-
-        this.players.forEach(p => {
-            const currentTotal = this.totalScores.get(p.id) || 0;
-            const newTotal = currentTotal + roundScores[p.id];
-            this.totalScores.set(p.id, newTotal);
-            if (newTotal >= this.scoreLimit) {
-                p.isEliminated = true;
-            }
-        });
-
-        this.status = 'finished';
-        const winner = this.players.find(p => p.id === winnerId);
-        this.gameResults = {
-            knocker: winner ? winner.name : 'Unknown',
-            isWrongKnock,
-            roundScores: this.players.map(p => ({ name: p.name, score: roundScores[p.id] })),
-            totalScores: this.players.map(p => ({
-                name: p.name,
-                total: this.totalScores.get(p.id),
-                isEliminated: p.isEliminated
-            })),
-            winner: this.players.reduce((min, p) => (this.totalScores.get(p.id) < this.totalScores.get(min.id) ? p : min), this.players[0])
-        };
+        const player = this.players[this.turnIndex];
+        const card = this.giveCard(player);
+        this.nextTurn();
+        return { player, card };
     }
 
     knock(playerId) {
-        const knocker = this.players[this.turnIndex];
-        if (!knocker || knocker.id !== playerId) return false; // Must be knocker's turn
-        if (this.phase !== 'drop' || this.droppedCount > 0) return false; // Must be START of turn
-        if (knocker.score > 5 || this.status !== 'playing') return false; // Must have <= 5 points
+        const knocker = this.players.find(p => p.id === playerId);
+        if (this.status !== 'playing' || !knocker?.isTurn || this.phase !== 'drop') return false;
+        if (knocker.score > KNOCK_LIMIT) return false;
 
-        // Check for Wrong Knock
-        // If any other player has score <= knocker's score
-        const challengers = this.players.filter(p => !p.isEliminated && p.id !== playerId && p.score <= knocker.score);
-        const isWrongKnock = challengers.length > 0;
-
-        this.endRound(playerId, isWrongKnock, challengers);
+        const challengers = this.players.filter(
+            p => !p.isEliminated && p !== knocker && p.score <= knocker.score
+        );
+        this.endRound(knocker, challengers.length > 0 ? 'wrong_knock' : 'knock', challengers);
         return true;
     }
 
+    // reason: 'knock' | 'wrong_knock' | 'empty'
+    endRound(player, reason, challengers = []) {
+        const isWrongKnock = reason === 'wrong_knock';
+        const contenders = this.players.filter(p => !p.isEliminated);
+
+        const roundScores = contenders.map(p => {
+            let score = p.score;
+            if (p === player) score = isWrongKnock ? WRONG_KNOCK_PENALTY : 0;
+            else if (challengers.includes(p)) score = 0;
+            return { player: p, score };
+        });
+        roundScores.forEach(({ player: p, score }) => {
+            p.totalScore += score;
+            if (p.totalScore >= this.scoreLimit) p.isEliminated = true;
+        });
+        this.players.forEach(p => { p.isTurn = false; });
+
+        // One player left, or everyone crossed the limit together: lowest total wins.
+        const survivors = contenders.filter(p => !p.isEliminated);
+        const isGameOver = survivors.length <= 1;
+        const pool = survivors.length > 0 ? survivors : contenders;
+        const leader = pool.reduce((best, p) => (p.totalScore < best.totalScore ? p : best));
+
+        this.status = isGameOver ? 'game_over' : 'finished';
+        this.gameResults = {
+            knocker: player.name,
+            reason,
+            isWrongKnock,
+            winner: isGameOver ? leader.name : null,
+            roundScores: roundScores.map(({ player: p, score }) => ({
+                name: p.name,
+                score,
+                hand: p.hand
+            })),
+            totalScores: this.players.map(p => ({
+                name: p.name,
+                total: p.totalScore,
+                isEliminated: p.isEliminated
+            }))
+        };
+    }
+
+    // ── Views ────────────────────────────────────────────────────────────────
+
+    // Sent to everyone in the room, so it must not reveal anyone's hand.
     getState() {
         return {
             roomId: this.roomId,
@@ -360,25 +343,24 @@ export class GameSession {
             players: this.players.map(p => ({
                 id: p.id,
                 name: p.name,
-                score: p.score,
-                totalScore: this.totalScores.get(p.id) || 0,
+                totalScore: p.totalScore,
                 isTurn: p.isTurn,
+                isHost: p.name === this.hostName,
                 cards: p.hand.length,
                 isEliminated: p.isEliminated,
                 isConnected: p.isConnected
             })),
-            discardPile: this.discardPile.slice(-10),
+            discardPile: this.discardPile.slice(-Math.max(10, this.droppedCount + 2)),
             phase: this.phase,
             droppedCount: this.droppedCount,
             deckCount: this.deck.length,
             status: this.status,
             timeLeft: this.timeLeft,
-            gameResults: this.gameResults || null
+            gameResults: this.gameResults
         };
     }
 
     getPlayerHand(playerId) {
-        const player = this.players.find(p => p.id === playerId);
-        return player ? player.hand : [];
+        return this.players.find(p => p.id === playerId)?.hand ?? [];
     }
 }

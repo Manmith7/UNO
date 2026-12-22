@@ -1,121 +1,76 @@
-import { motion } from 'framer-motion';
+import type { CardColor, CardValue } from '../types';
+import { cardScore } from '../rules';
 
-export type CardColor = 'red' | 'blue' | 'green' | 'yellow' | 'wild';
-export type CardValue = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | 'skip' | 'reverse' | 'wild';
+export type { CardColor, CardValue } from '../types';
 
-interface CardProps {
-    color: CardColor;
-    value: CardValue;
-    onClick?: () => void;
-    disabled?: boolean;
-    isLarge?: boolean;
-    isFaceDown?: boolean;
-    isSmall?: boolean;
-}
-
-const colorMap = {
-    red: 'bg-uno-red',
-    blue: 'bg-uno-blue',
-    green: 'bg-uno-green',
-    yellow: 'bg-yellow-400',
-    wild: 'bg-gray-900'
+const FILL: Record<CardColor, string> = {
+    red: '#d92d32',
+    blue: '#1f63d6',
+    green: '#1b8243',
+    yellow: '#ffc61a',
+    wild: '#17140f',
 };
+const YELLOW_INK = '#6b4b00';
 
-// Point values displayed on each card
-const pointValue = (v: CardValue): string => {
-    if (v === 'skip' || v === 'reverse') return '10';
-    if (v === 'wild') return '0';
-    return v;
-};
-
-// Center symbol
-const centerSymbol = (v: CardValue): string => {
-    if (v === 'skip') return '⊘';
-    if (v === 'reverse') return '⇄';
-    if (v === 'wild') return 'W';
-    return v;
-};
-
-// Corner label
-const cornerLabel = (v: CardValue): string => {
-    if (v === 'skip') return 'SKIP';
-    if (v === 'reverse') return 'REV';
-    if (v === 'wild') return 'WILD';
-    return v;
-};
-
-const Card = ({ color, value, onClick, disabled, isLarge, isFaceDown, isSmall }: CardProps) => {
-    const sizeClass = isLarge ? 'w-32 h-48' : isSmall ? 'w-10 h-14' : 'w-24 h-36';
-
-    if (isFaceDown) {
+function Symbol({ value, color }: { value: CardValue; color: string }) {
+    const stroke = { fill: 'none', stroke: color, strokeWidth: 7, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+    if (value === 'skip') {
+        return <g {...stroke}><circle cx="50" cy="75" r="19" /><path d="M37 88 63 62" /></g>;
+    }
+    if (value === 'reverse') {
+        return <g {...stroke}><path d="M35 66h29M54 54l12 12-12 12M65 87H36M46 75 34 87l12 12" /></g>;
+    }
+    if (value === 'wild') {
         return (
-            <div
-                className={`
-                    relative shrink-0 select-none
-                    ${sizeClass}
-                    bg-gray-800
-                    border-2 border-white/20 rounded-xl shadow-lg
-                    flex items-center justify-center overflow-hidden
-                `}
-            >
-                <div className="absolute inset-0 bg-gradient-to-br from-white/10 to-transparent pointer-events-none" />
-                <div className="w-[80%] h-[70%] bg-white/5 rounded-[100%] border border-white/10 flex items-center justify-center transform -rotate-15">
-                    <span className="font-black italic tracking-tighter text-white/20 text-xl">UNO</span>
-                </div>
-                <div className="absolute inset-0 opacity-10" style={{
-                    backgroundImage: 'repeating-linear-gradient(45deg, white 0, white 1px, transparent 0, transparent 50%)',
-                    backgroundSize: '8px 8px'
-                }} />
-            </div>
+            <g transform="rotate(25 50 75)">
+                <path d="M50 75V32A27 43 0 0 1 77 75Z" fill={FILL.blue} />
+                <path d="M50 75H77A27 43 0 0 1 50 118Z" fill={FILL.green} />
+                <path d="M50 75V118A27 43 0 0 1 23 75Z" fill={FILL.yellow} />
+                <path d="M50 75H23A27 43 0 0 1 50 32Z" fill={FILL.red} />
+            </g>
         );
     }
+    return (
+        <>
+            <text x="50" y="94" textAnchor="middle" fontSize="54" fontWeight="900" fill={color}>{value}</text>
+            {(value === '6' || value === '9') && <path d="M39 102h22" stroke={color} strokeWidth="5" strokeLinecap="round" />}
+        </>
+    );
+}
+
+interface CardProps {
+    color?: CardColor;
+    value?: CardValue;
+    faceDown?: boolean;
+    className?: string;
+}
+
+// Scales to whatever width its class sets. The corners show the card's points,
+// because points are what has to match.
+export default function Card({ color = 'wild', value = 'wild', faceDown, className = 'w-20' }: CardProps) {
+    const label = faceDown ? 'Face-down card'
+        : value === 'wild' ? 'Wild, 0 points'
+            : `${color} ${value}, ${cardScore(value)} points`;
+    const cornerInk = color === 'yellow' ? '#17140f' : '#fff';
+    const points = cardScore(value);
 
     return (
-        <motion.div
-            whileHover={!disabled ? { y: -20, scale: 1.05, rotate: 2 } : {}}
-            whileTap={!disabled ? { scale: 0.95 } : {}}
-            onClick={!disabled ? onClick : undefined}
-            className={`
-                relative shrink-0 cursor-pointer select-none
-                ${sizeClass}
-                ${colorMap[color]}
-                border-3 border-white rounded-xl shadow-lg
-                flex items-center justify-center overflow-hidden
-                ${disabled ? 'cursor-not-allowed' : 'hover:z-50'}
-            `}
-        >
-            {/* Glossy overlay */}
-            <div className="absolute inset-0 bg-gradient-to-br from-white/20 to-transparent pointer-events-none" />
-
-            {/* Center Oval */}
-            <div className="absolute w-[85%] h-[75%] bg-white/10 rounded-[100%] border border-white/20 flex items-center justify-center transform -rotate-15">
-                <span className={`font-black italic tracking-tighter text-white ${isLarge ? 'text-4xl' : isSmall ? 'text-xs' : 'text-3xl'}`}>
-                    {centerSymbol(value)}
-                </span>
-            </div>
-
-            {/* Corner Labels + point value */}
-            {!isSmall && (
+        <svg viewBox="0 0 100 150" role="img" aria-label={label} className={`block shrink-0 select-none ${className}`}>
+            <rect x="1.5" y="1.5" width="97" height="147" rx="13" fill="#fff" stroke="#17140f" strokeWidth="3" />
+            <rect x="8" y="8" width="84" height="134" rx="8" fill={faceDown ? '#17140f' : FILL[color]} />
+            {faceDown ? (
+                <g transform="rotate(-25 50 75)">
+                    <ellipse cx="50" cy="75" rx="40" ry="24" fill={FILL.red} />
+                    <text x="50" y="85" textAnchor="middle" fontSize="29" fontWeight="900" fill={FILL.yellow}>UNO</text>
+                </g>
+            ) : (
                 <>
-                    {/* Top-left: symbol label */}
-                    <div className="absolute top-1 left-1.5 flex flex-col items-start leading-none">
-                        <span className="font-bold text-white text-xs">{cornerLabel(value)}</span>
-                        {/* Show point value for special cards */}
-                        {(value === 'skip' || value === 'reverse' || value === 'wild') && (
-                            <span className="text-white/60 text-[9px] font-bold">{pointValue(value)}pt</span>
-                        )}
-                    </div>
-                    {/* Bottom-right: rotated */}
-                    <div className="absolute bottom-1 right-1.5 rotate-180 flex flex-col items-start leading-none">
-                        <span className="font-bold text-white text-xs">{cornerLabel(value)}</span>
-                        {(value === 'skip' || value === 'reverse' || value === 'wild') && (
-                            <span className="text-white/60 text-[9px] font-bold">{pointValue(value)}pt</span>
-                        )}
-                    </div>
+                    <ellipse cx="50" cy="75" rx="31" ry="48" transform="rotate(25 50 75)" fill="#fff" />
+                    <Symbol value={value} color={color === 'yellow' ? YELLOW_INK : FILL[color]} />
+                    <text x="14" y="29" fontSize="20" fontWeight="800" fill={cornerInk}>{points}</text>
+                    <text x="14" y="29" fontSize="20" fontWeight="800" fill={cornerInk} transform="rotate(180 50 75)">{points}</text>
                 </>
             )}
-        </motion.div>
+        </svg>
     );
-};
-
-export default Card;
+}

@@ -4,12 +4,19 @@ import { Server } from 'socket.io';
 import cors from 'cors';
 import { GameSession } from './gameLogic.js';
 
+const EMPTY_ROOM_TTL_MS = 10 * 60 * 1000;
+const MAX_ROOMS = 5000;
+const RATE_WINDOW_MS = 5000;
+const RATE_MAX_EVENTS = 40;
+
+// Comma-separated list of allowed site addresses; everything is allowed if unset.
+const allowedOrigins = process.env.CLIENT_ORIGIN?.split(',').map(o => o.trim()).filter(Boolean);
+const corsOptions = { origin: allowedOrigins?.length ? allowedOrigins : '*', methods: ['GET', 'POST'] };
+
 const app = express();
-app.use(cors());
-app.use((req, res, next) => {
-    console.log(`${req.method} ${req.url}`);
-    next();
-});
+app.disable('x-powered-by');
+app.set('query parser', false); // no route reads the query string
+app.use(cors(corsOptions));
 
 app.get('/health', (req, res) => {
     res.send('Server is up');
@@ -17,150 +24,154 @@ app.get('/health', (req, res) => {
 
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
-    cors: {
-        origin: '*',
-        methods: ['GET', 'POST'],
-        credentials: true
-    },
-    allowEIO3: true
+    cors: corsOptions,
+    maxHttpBufferSize: 10_000
 });
 
 const sessions = new Map();
 
+const sendState = session => io.to(session.roomId).emit('gameStateUpdate', session.getState());
+
+// Hands go out with every change, so no client can be left holding stale cards.
+const syncRoom = session => {
+    session.players.forEach(p => {
+        if (p.isConnected) io.to(p.id).emit('playerHand', p.hand);
+    });
+    sendState(session);
+};
+
+const announce = (session, message) => io.to(session.roomId).emit('gameMessage', message);
+
 io.on('connection', (socket) => {
-    console.log('User connected:', socket.id);
+    const currentSession = () => sessions.get(socket.data.roomId);
 
-    socket.on('joinRoom', ({ roomId, playerName, scoreLimit }) => {
-        if (!roomId || !playerName) return;
-
-        if (!sessions.has(roomId)) {
-            sessions.set(roomId, new GameSession(roomId, scoreLimit));
+    let windowStart = 0;
+    let eventCount = 0;
+    const isFlooding = () => {
+        const now = Date.now();
+        if (now - windowStart > RATE_WINDOW_MS) {
+            windowStart = now;
+            eventCount = 0;
         }
+        return ++eventCount > RATE_MAX_EVENTS;
+    };
 
-        const session = sessions.get(roomId);
-        const joinResult = session.addPlayer(socket.id, playerName);
-
-        if (joinResult.success) {
-            socket.join(roomId);
-            socket.data.roomId = roomId; // Store roomId on socket for disconnect cleanup
-            console.log(`Player ${playerName} (${socket.id}) ${joinResult.message} room ${roomId}`);
-
-            const state = session.getState();
-            io.to(roomId).emit('gameStateUpdate', state);
-            socket.emit('playerHand', session.getPlayerHand(socket.id));
-        } else {
-            console.log(`Join failed for ${socket.id} in room ${roomId}: ${joinResult.message}`);
-            socket.emit('gameMessage', joinResult.message);
-        }
-    });
-
-    socket.on('startGame', ({ roomId }) => {
-        console.log(`Request to start game in room ${roomId}`);
-        const session = sessions.get(roomId);
-        if (session) {
-            session.startGame();
-            console.log(`Game started in ${roomId}. Deck: ${session.deck.length} cards. Players: ${session.players.length}`);
-            io.to(roomId).emit('gameStateUpdate', session.getState());
-
-            // Send hands to each player privately
-            session.players.forEach(p => {
-                const hand = session.getPlayerHand(p.id);
-                console.log(`  -> Sending ${hand.length} cards to ${p.name} (${p.id})`);
-                io.to(p.id).emit('playerHand', hand);
-            });
-        } else {
-            console.log(`Start failed: Room ${roomId} not found`);
-        }
-    });
-
-    socket.on('playCards', ({ roomId, cards }) => {
-        const session = sessions.get(roomId);
-        if (session) {
-            const result = session.playCards(socket.id, cards);
-            if (result) {
-                io.to(roomId).emit('gameStateUpdate', session.getState());
-                socket.emit('playerHand', session.getPlayerHand(socket.id));
-
-                if (result.type === 'skipDraw') {
-                    io.to(roomId).emit('gameMessage', 'Draw skipped! Next turn.');
-                }
+    // A malformed message or a bug in one room must not take the server down.
+    const on = (event, handler) => {
+        socket.on(event, (payload) => {
+            if (event !== 'disconnect' && isFlooding()) return;
+            try {
+                handler(payload && typeof payload === 'object' ? payload : {});
+            } catch (error) {
+                console.error(`Error handling ${event}:`, error);
             }
-        }
-    });
+        });
+    };
 
-    socket.on('drawCard', ({ roomId, fromDeck }) => {
-        const session = sessions.get(roomId);
-        if (session) {
-            const drawnCard = session.drawCard(socket.id, fromDeck);
-            if (drawnCard) {
-                io.to(roomId).emit('gameStateUpdate', session.getState());
-                socket.emit('playerHand', session.getPlayerHand(socket.id));
-                socket.emit('drawnCard', drawnCard);
-            }
-        }
-    });
-
-    socket.on('knock', ({ roomId }) => {
-        const session = sessions.get(roomId);
-        if (session) {
-            const success = session.knock(socket.id);
-            if (success) {
-                io.to(roomId).emit('gameStateUpdate', session.getState());
-                const msg = session.gameResults.isWrongKnock
-                    ? `Wrong Knock! ${session.gameResults.knocker} penalized.`
-                    : `Right Knock! ${session.gameResults.knocker} won the round.`;
-                io.to(roomId).emit('gameMessage', msg);
-            }
-        }
-    });
-
-    socket.on('startNextRound', ({ roomId }) => {
-        const session = sessions.get(roomId);
-        if (session) {
-            const success = session.resetRound();
-            if (success) {
-                io.to(roomId).emit('gameStateUpdate', session.getState());
-                // Send hands
-                session.players.forEach(p => {
-                    io.to(p.id).emit('playerHand', session.getPlayerHand(p.id));
-                });
-            } else if (session.status === 'game_over') {
-                io.to(roomId).emit('gameStateUpdate', session.getState());
-                io.to(roomId).emit('gameMessage', 'Game Over! Final winner declared.');
-            }
-        }
-    });
-
-    socket.on('disconnect', () => {
+    const leaveRoom = () => {
+        const session = currentSession();
         const roomId = socket.data.roomId;
-        if (roomId && sessions.has(roomId)) {
-            const session = sessions.get(roomId);
-            session.removePlayer(socket.id);
-            console.log(`Player ${socket.id} marked disconnected from room ${roomId}`);
+        socket.data.roomId = null;
+        if (!session) return;
+        socket.leave(roomId);
+        session.removePlayer(socket.id);
+        syncRoom(session);
+    };
 
-            const connectedPlayers = session.players.filter(p => p.isConnected);
-            if (connectedPlayers.length === 0) {
-                // Keep session for a bit for reconnection? 
-                // For now, let's keep it but maybe delete after timeout.
-                //sessions.delete(roomId);
-                console.log(`Room ${roomId} has no connected players`);
-            } else {
-                io.to(roomId).emit('gameStateUpdate', session.getState());
+    on('joinRoom', ({ roomId, playerName, scoreLimit, token }) => {
+        const id = String(roomId ?? '').trim().toUpperCase().slice(0, 12);
+        const name = String(playerName ?? '').trim().slice(0, 16);
+        if (!id || !name) return socket.emit('joinError', 'A name and room code are needed');
+
+        if (socket.data.roomId && socket.data.roomId !== id) leaveRoom();
+
+        // Only the "create" flow sends a score limit, so a mistyped code is
+        // reported instead of quietly opening a new empty room.
+        let session = sessions.get(id);
+        if (!session) {
+            if (scoreLimit === undefined || scoreLimit === null) {
+                return socket.emit('joinError', 'Room not found. Check the code and try again.');
             }
+            if (sessions.size >= MAX_ROOMS) {
+                return socket.emit('joinError', 'The server is full right now. Try again later.');
+            }
+            session = new GameSession(id, scoreLimit);
+            sessions.set(id, session);
         }
-        console.log('User disconnected:', socket.id);
+
+        const result = session.addPlayer(socket.id, name, typeof token === 'string' ? token : null);
+        if (!result.success) return socket.emit('joinError', result.message);
+
+        if (result.previousId && result.previousId !== socket.id) {
+            io.to(result.previousId).emit('joinError', 'This game was opened in another tab');
+            io.in(result.previousId).socketsLeave(id);
+        }
+        socket.join(id);
+        socket.data.roomId = id;
+        syncRoom(session);
+    });
+
+    on('leaveRoom', leaveRoom);
+    socket.on('disconnect', leaveRoom);
+
+    on('startGame', () => {
+        const session = currentSession();
+        if (session?.isHost(socket.id) && session.startGame()) syncRoom(session);
+    });
+
+    on('startNextRound', () => {
+        const session = currentSession();
+        if (session?.isHost(socket.id) && session.resetRound()) syncRoom(session);
+    });
+
+    on('playAgain', () => {
+        const session = currentSession();
+        if (!session?.isHost(socket.id)) return;
+        if (session.playAgain()) syncRoom(session);
+        else socket.emit('gameMessage', 'At least 2 players need to be here');
+    });
+
+    on('playCards', ({ cards }) => {
+        const session = currentSession();
+        const result = session?.playCards(socket.id, cards);
+        if (!result) return;
+        syncRoom(session);
+        if (result.type === 'skipDraw') {
+            const player = session.players.find(p => p.id === socket.id);
+            announce(session, `${player.name} matched, no draw needed`);
+        }
+    });
+
+    on('drawCard', ({ fromDeck }) => {
+        const session = currentSession();
+        const result = session?.drawCard(socket.id, fromDeck !== false);
+        if (!result) return;
+        if (result.card) socket.emit('drawnCard', result.card);
+        syncRoom(session);
+    });
+
+    on('knock', () => {
+        const session = currentSession();
+        if (session?.knock(socket.id)) syncRoom(session);
     });
 });
 
 // ───── Global Timer Loop ───────────────────────────────────────────────────
 setInterval(() => {
     sessions.forEach((session, roomId) => {
-        if (session.status === 'playing') {
-            const changed = session.tick();
-            if (changed) {
-                io.to(roomId).emit('gameStateUpdate', session.getState());
-            }
+        if (!session.hasConnectedPlayers()) {
+            session.emptySince ??= Date.now();
+            if (Date.now() - session.emptySince > EMPTY_ROOM_TTL_MS) sessions.delete(roomId);
+            return;
         }
+        session.emptySince = null;
+        if (session.status !== 'playing') return;
+
+        const timeout = session.tick();
+        if (!timeout) return sendState(session);
+        if (timeout.card) io.to(timeout.player.id).emit('drawnCard', timeout.card);
+        syncRoom(session);
+        announce(session, `${timeout.player.name} ran out of time and drew a card`);
     });
 }, 1000);
 
@@ -168,3 +179,10 @@ const PORT = process.env.PORT || 3001;
 httpServer.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
 });
+
+for (const signal of ['SIGTERM', 'SIGINT']) {
+    process.on(signal, () => {
+        io.close(() => process.exit(0));
+        setTimeout(() => process.exit(0), 5000).unref();
+    });
+}
